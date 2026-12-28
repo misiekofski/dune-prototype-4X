@@ -4,6 +4,8 @@ import { clampZeal, maybeQueueEvent } from './events';
 import { getSystem } from './graph';
 import type { Fleet, GameState, StarSystem, TurnReport } from './types';
 
+let builtThisTurn = 0; // set by the build step, read by advanceCampaign in the same synchronous resolveTurn
+
 const PLAYER: FactionId = 'league';
 
 /** Pure: movement, combat, capture, production, builds, merges, victory, campaign. */
@@ -52,14 +54,22 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   income.league = Math.floor(income.league * bandNow.income);
   for (const f of Object.keys(income) as FactionId[]) s.production[f] += income[f];
 
+  const done = new Map<string, number>(); // "unit@world" -> count, one report line each
+  builtThisTurn = 0;
   for (const b of s.queue) {
     const sys = getSystem(s, b.systemId);
     if (sys.owner !== b.faction) continue; // shipyard lost; production is gone
     addUnits(s, b.faction, sys.id, b.unit);
     if (b.faction === PLAYER) {
       s.progress.built++;
-      events.push(`${UNITS[b.unit].name} completed at ${sys.name}.`);
+      builtThisTurn++;
+      const key = `${UNITS[b.unit].name}@${sys.name}`;
+      done.set(key, (done.get(key) ?? 0) + 1);
     }
+  }
+  for (const [key, n] of done) {
+    const [unit, world] = key.split('@');
+    events.push(`${n > 1 ? `${n}× ` : ''}${unit} completed at ${world}.`);
   }
   s.queue = [];
 
@@ -110,7 +120,8 @@ function advanceCampaign(s: GameState, report: TurnReport): void {
   const base = getSystem(s, home).owner === PLAYER ? home : s.capitals.league;
   for (const [unit, n] of entries(ch.reward.units ?? {})) for (let i = 0; i < n; i++) addUnits(s, PLAYER, base, unit);
   s.chapter++;
-  s.progress = { built: 0, held: 0 };
+  // Ships launched this very turn count for the new chapter: the player ordered them before seeing it.
+  s.progress = { built: builtThisTurn, held: 0 };
   const muster = CHAPTERS[s.chapter]?.muster;
   if (muster && getSystem(s, muster.system).owner === 'machines') {
     for (const [unit, n] of entries(muster.units)) for (let i = 0; i < n; i++) addUnits(s, 'machines', muster.system, unit);

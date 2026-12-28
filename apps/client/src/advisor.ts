@@ -89,7 +89,9 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
       const enRoute = g.fleets.find((f) => f.owner === PLAYER && f.path.at(-1) === o.system);
       if (enRoute) return { text: `Our fleet is on its way to ${target}, arriving in ${turnsText(enRoute.path.length)}. Press End turn.`, endTurn: true };
 
+      const guarding = new Set(threats(g).filter((t) => t.turns <= 2).map((t) => t.target));
       const options = idle
+        .filter((f) => !guarding.has(f.systemId)) // never pull a fleet off a world about to be hit
         .map((f) => ({ f, odds: cachedOdds(g, f, o.system) ?? 1, path: findPath(g, f.systemId, o.system) }))
         .filter((x) => x.path)
         .sort((a, b) => b.odds - a.odds || a.path!.length - b.path!.length);

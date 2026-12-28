@@ -38,8 +38,11 @@ export function planMachines(s: GameState): Command[] {
     for (const t of targets) {
       const path = findPath(s, f.systemId, t.id);
       if (!path) continue;
+      // Fleets there or heading there; don't throw a raid into a stronger stack.
+      const guards = s.fleets.filter((x) => x.owner !== ME && (x.systemId === t.id || x.path.at(-1) === t.id)).reduce((a, x) => a + unitCount(x.units), 0);
+      if (guards >= size) continue;
       // Prefer close, weakly defended targets; League worlds count as one hop closer.
-      const score = path.length + t.defense * 0.3 - (t.owner === 'league' ? 1 : 0) - (t.capital ? 1 : 0);
+      const score = path.length + t.defense * 0.3 + guards * 0.5 - (t.owner === 'league' ? 1 : 0) - (t.capital ? 1 : 0);
       if (!best || score < best.score) best = { id: t.id, score };
     }
     if (best) {

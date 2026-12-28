@@ -98,6 +98,16 @@ describe('campaign', () => {
     expect(state.production.league).toBeGreaterThanOrEqual(before + 15);
   });
 
+  it('ships launched on the chapter-change turn count for the next chapter', () => {
+    const s = newGame(7);
+    s.fleets = [{ id: 'f1', owner: 'league', systemId: 'harmonthep', units: { ballista: 10 }, path: [] }];
+    s.queue = [{ faction: 'league', systemId: 'salusa', unit: 'frigate' }, { faction: 'league', systemId: 'salusa', unit: 'frigate' }];
+    const { state, report } = resolveTurn(s);
+    expect(state.chapter).toBe(1);
+    expect(state.progress.built).toBe(2);
+    expect(report.events).toContain('2× Javelin Frigate completed at Salusa Secundus.');
+  });
+
   it('merges idle fleets in the same system', () => {
     const s = newGame(7);
     s.fleets = [
