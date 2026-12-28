@@ -107,7 +107,7 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
     }
     if (o.kind === 'build') {
       const queued = g.queue.filter((b) => b.faction === PLAYER).length;
-      if (g.progress.built + queued >= o.count) return { text: `${queued} ship(s) in production. They launch when the turn ends: press End turn.`, endTurn: true };
+      if (g.progress.built + queued >= o.count) continue; // enough queued: advise on the next objective
       if (g.production.league >= UNITS.frigate.cost && yards.length) {
         return { text: `Click a shipyard world (${yards.join(', ')}) and build ships. You have ${g.production.league} production.` };
       }

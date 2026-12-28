@@ -233,7 +233,7 @@ export const CHAPTERS: Chapter[] = [
   {
     title: 'The Machines Awaken',
     story: 'Omnius has noticed us. Its raiders probe our frontier. Watch for the red routes on the map: they show where the machines will strike. Hold the line.',
-    objectives: [{ kind: 'hold', systems: ['ginaz', 'harmonthep'], turns: 3 }],
+    objectives: [{ kind: 'hold', systems: ['ginaz', 'harmonthep'], turns: 5 }],
     ai: 'raid',
     machineIncome: 0.85,
     reward: { units: { ballista: 2 } },
