@@ -1,9 +1,9 @@
-import { CHAPTERS, FACTION_NAMES, UNITS, UNIT_BLURBS, type UnitId } from '@jihad/content';
-import { entries, type Fleet, type StarSystem } from '@jihad/sim';
+import { CHAPTERS, EVENTS, FACTION_NAMES, UNITS, UNIT_BLURBS, UPGRADES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, ZEAL_BANDS, zealBand, type UnitId, type UpgradeId } from '@jihad/content';
+import { entries, upgradeCost, upgradeLevel, type Fleet, type StarSystem } from '@jihad/sim';
 import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
 import { isMuted, sfx, toggleMute } from './sfx';
-import { newCampaign } from './intro';
+import { newCampaign, showDecision } from './intro';
 import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, store } from './store';
 
 const panel = document.getElementById('panel')!;
@@ -19,7 +19,9 @@ export function renderPanel() {
   const sys = game.systems.find((s) => s.id === selectedSystem);
   const idle = idleFleets().length;
   const owned = game.systems.filter((s) => s.owner === PLAYER).length;
-  const income = game.systems.filter((s) => s.owner === PLAYER).reduce((a, s) => a + s.industry, 0);
+  const band = zealBand(game.zeal);
+  const pending = EVENTS.find((e) => e.id === game.pendingEvent);
+  const income = Math.floor(game.systems.filter((s) => s.owner === PLAYER).reduce((a, s) => a + s.industry, 0) * band.income);
   const h = hero();
   const ch = CHAPTERS[game.chapter];
   const advice = advise(game, store.selectedFleet);
@@ -56,8 +58,19 @@ export function renderPanel() {
         <div><span class="dim">Production</span><b>${game.production.league}</b><span class="dim small">+${income}/turn</span></div>
         <div><span class="dim">Worlds</span><b>${owned}</b><span class="dim small">of ${game.systems.length}</span></div>
       </div>
+      <div class="zeal">
+        <div class="zeal-head"><span>Zeal of the Jihad</span><b>${game.zeal} · ${band.name}</b></div>
+        <div class="zeal-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${game.zeal}" aria-label="Zeal">
+          <span style="width:${game.zeal}%"></span>${ZEAL_BANDS.slice(1).map((b) => `<i style="left:${b.min}%"></i>`).join('')}
+        </div>
+        <div class="dim small">${band.text}</div>
+      </div>
       <div class="row">
-        <button data-act="end" class="primary ${advice.endTurn && !busy ? 'pulse' : ''}" ${game.winner || busy ? 'disabled' : ''}>${busy ? 'Resolving…' : 'End turn <kbd>Space</kbd>'}</button>
+        ${
+          pending
+            ? `<button data-act="decide" class="primary pulse">Decide: ${pending.title}</button>`
+            : `<button data-act="end" class="primary ${advice.endTurn && !busy ? 'pulse' : ''}" ${game.winner || busy ? 'disabled' : ''}>${busy ? 'Resolving…' : 'End turn <kbd>Space</kbd>'}</button>`
+        }
         <button data-act="idle" ${idle ? '' : 'disabled'}>Next idle fleet (${idle}) <kbd>N</kbd></button>
       </div>
     </header>
@@ -96,12 +109,25 @@ function helpHtml() {
       <li><b class="machines">Red dashed routes</b> show where machine fleets will strike, one turn ahead.</li>
       <li><b style="color:var(--accent)">Gold rings</b> mark chapter objectives.</li>
       <li>Each world adds its industry to your production every turn.</li>
+      <li>A <b>shield bubble</b> around a world means a Shield Fortress.</li>
+    </ul>
+    <h3>Developing worlds</h3>
+    <ul>
+      <li>Click any world you own to build: <b>Industrial Complex</b> (+2 industry), <b>Shield Fortress</b> (+3 defense) or <b>Orbital Shipyard</b>.</li>
+      <li>Garrisons regrow +1 per turn when no enemy is present.</li>
+      <li>Freshly conquered worlds are weak (defense 1). Fortify frontier worlds first.</li>
     </ul>
     <h3>Tips</h3>
     <ul>
       <li>Concentrate: idle fleets in the same world merge into one stronger fleet.</li>
       <li>Ballistas are expensive but survive far longer than frigates.</li>
       <li>Keep a fleet at Salusa Secundus once the machines start raiding (chapter 3).</li>
+    </ul>
+    <h3>Zeal and decisions</h3>
+    <ul>
+      <li><b>Zeal</b> is the fervor of the Jihad. Liberating worlds raises it, losing worlds lowers it, and it fades toward 50 over time.</li>
+      <li>Below 25 the nobles waver (−25% production). From 75 the faithful fight harder (+20% damage). Above 90, fanaticism brings purges (−15% production).</li>
+      <li>Every few turns a <b>decision</b> arrives. Each choice has a cost: read the effects before you pick.</li>
     </ul>
     <p class="dim small">Drag to pan, scroll to zoom. <kbd>Esc</kbd> deselects.</p>
   </details>`;
@@ -126,7 +152,7 @@ function systemHtml(sys: StarSystem) {
   const fleets = game.fleets.filter((f) => f.systemId === sys.id);
   const queued = game.queue.filter((b) => b.systemId === sys.id && b.faction === PLAYER);
   const buildable = sys.owner === PLAYER && sys.shipyard;
-  const traits = [`Industry ${sys.industry}`, `Defense ${sys.defense}`, sys.shipyard && 'Shipyard', sys.capital && 'Capital'];
+  const traits = [`Industry ${sys.industry}`, `Defense ${sys.defense}/${sys.maxDefense}`, sys.shipyard && 'Shipyard', sys.capital && 'Capital'];
   return `
     <section>
       <h2>${sys.name}</h2>
@@ -141,12 +167,39 @@ function systemHtml(sys: StarSystem) {
               const u = UNITS[id];
               return `<button class="build" data-act="build" data-id="${id}" ${game.production.league < u.cost ? 'disabled' : ''}>
                 <img src="${shipUrl(id)}" alt="">
-                <span><b>${u.name}</b><span class="dim small">${UNIT_BLURBS[id]}</span><span class="small">⚔ ${u.attack} · ⛨ ${u.hull} · <b>${u.cost}</b> prod</span></span>
+                <span><b>${u.name}</b><span class="dim small">${UNIT_BLURBS[id]}</span><span class="small">⚔ ${u.attack} attack · ⛨ ${u.hull} hull · <span class="ucost">Cost ${u.cost}</span></span></span>
               </button>`;
             }).join('')}</div>`
           : ''
       }
+      ${sys.owner === PLAYER ? developmentHtml(sys) : ''}
     </section>`;
+}
+
+function developmentHtml(sys: StarSystem) {
+  const { game } = store;
+  const project = game.projects.find((p) => p.systemId === sys.id);
+  const items = (Object.keys(UPGRADES) as UpgradeId[]).map((u) => {
+    const def = UPGRADES[u];
+    const level = upgradeLevel(sys, u);
+    const cost = upgradeCost(sys, u);
+    const pips = def.costs.map((_, i) => `<span class="pip ${i < level ? 'on' : ''}"></span>`).join('');
+    const gain =
+      u === 'factory'
+        ? `+${FACTORY_INDUSTRY} industry every turn${cost ? ` · pays back in ${Math.ceil(cost / FACTORY_INDUSTRY)} turns` : ''}`
+        : u === 'fortress'
+          ? `+${FORTRESS_DEFENSE} defense (now ${sys.maxDefense} → ${sys.maxDefense + FORTRESS_DEFENSE})`
+          : 'Build ships at this world';
+    const disabled = cost === null || !!project || game.production.league < cost;
+    return `<button class="upgrade" data-act="upgrade" data-id="${u}" ${disabled ? 'disabled' : ''}>
+      <span class="uname"><b>${def.name}</b><span class="pips" title="Level ${level} of ${def.costs.length}">${pips}</span></span>
+      ${cost === null ? '<span class="small dim">Fully built</span>' : `<span class="small"><span class="ucost">Cost ${cost}</span> <span class="dim">→</span> <span class="ugain">${gain}</span></span>`}
+      ${cost !== null ? '<span class="dim small">Ready next turn</span>' : ''}
+    </button>`;
+  });
+  return `<h3>Development</h3>
+    ${project ? `<p class="dim">Under construction: <b>${UPGRADES[project.upgrade].name}</b> (ready next turn)</p>` : '<p class="dim small">One project per world each turn. Buildings stay if the world is captured.</p>'}
+    <div class="upgrades">${items.join('')}</div>`;
 }
 
 let helpOpen: boolean | null = null; // null = default (open in the first turns)
@@ -159,6 +212,7 @@ panel.addEventListener('click', (e) => {
   const { act, id } = el.dataset;
   if (act === 'end') endTurn();
   else if (act === 'idle') nextIdleFleet();
+  else if (act === 'decide') showDecision();
   else if (act === 'mute') {
     toggleMute();
     sfx.click();
@@ -168,4 +222,5 @@ panel.addEventListener('click', (e) => {
     sfx.click();
     select(store.selectedSystem, store.selectedFleet === id ? null : id);
   } else if (act === 'build' && id && store.selectedSystem) command({ type: 'build', systemId: store.selectedSystem, unit: id as UnitId });
+  else if (act === 'upgrade' && id && store.selectedSystem) command({ type: 'upgrade', systemId: store.selectedSystem, upgrade: id as UpgradeId });
 });

@@ -1,4 +1,4 @@
-import type { FactionId, HeroId, UnitId } from '@jihad/content';
+import type { FactionId, HeroId, UnitId, UpgradeId } from '@jihad/content';
 
 export type Units = Partial<Record<UnitId, number>>;
 
@@ -10,6 +10,8 @@ export interface StarSystem {
   owner: FactionId;
   industry: number;
   defense: number; // garrison strength; 0 = can be captured by any fleet
+  maxDefense: number; // garrison regrows +1/turn up to this
+  upgrades: { factory: number; fortress: number }; // building levels, kept on capture
   shipyard: boolean;
   capital: boolean;
 }
@@ -29,7 +31,12 @@ export interface BuildOrder {
 }
 
 export interface GameState {
-  version: 3;
+  version: 6;
+  choices: Record<string, number>; // dilemma id -> option picked (for achievements)
+  worldsLost: number;
+  zeal: number; // 0..100, see ZEAL_BANDS
+  pendingEvent: string | null; // story dilemma the player must answer before ending the turn
+  usedEvents: string[];
   hero: HeroId;
   chapter: number; // index into CHAPTERS; past the end = campaign finished
   progress: { built: number; held: number }; // per-chapter objective counters
@@ -43,13 +50,16 @@ export interface GameState {
   fleets: Fleet[];
   production: Record<FactionId, number>;
   queue: BuildOrder[];
+  projects: { faction: FactionId; systemId: string; upgrade: UpgradeId }[]; // planet upgrades finishing next turn
   capitals: { league: string; machines: string };
   winner: FactionId | null;
 }
 
 export type Command =
   | { type: 'move'; fleetId: string; to: string } // to = current system means stop
-  | { type: 'build'; systemId: string; unit: UnitId };
+  | { type: 'build'; systemId: string; unit: UnitId }
+  | { type: 'upgrade'; systemId: string; upgrade: UpgradeId }
+  | { type: 'choose'; eventId: string; option: number };
 
 export interface TurnReport {
   turn: number;

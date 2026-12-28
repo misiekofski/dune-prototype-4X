@@ -1,4 +1,4 @@
-import { FILLER_NAMES, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, type HeroId, type UnitId } from '@jihad/content';
+import { FILLER_NAMES, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type UnitId } from '@jihad/content';
 import { nextRandom } from './rng';
 import type { GameState, StarSystem } from './types';
 
@@ -20,6 +20,8 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
     owner: w.owner,
     industry: w.capital ? 6 : 3,
     defense: w.capital ? 6 : w.owner === 'unallied' ? 4 : 2,
+    maxDefense: 0, // set below, after hero bonuses
+    upgrades: { factory: 0, fortress: 0 },
     shipyard: !!w.shipyard,
     capital: !!w.capital,
   }));
@@ -35,6 +37,8 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
       owner,
       industry: 1 + Math.floor(rand() * 3),
       defense: owner === 'unallied' ? 3 : 2,
+      maxDefense: 0,
+      upgrades: { factory: 0, fortress: 0 },
       shipyard: false,
       capital: false,
     });
@@ -54,9 +58,15 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
     if (there) for (const [id, n] of Object.entries(fx.units)) there.units[id as UnitId] = (there.units[id as UnitId] ?? 0) + n;
     else fleets.push({ id: `f${fleets.length + 1}`, owner: 'league', systemId: home.id, units: { ...fx.units }, path: [] });
   }
+  for (const s of systems) s.maxDefense = s.defense;
 
   return {
-    version: 3,
+    version: 6,
+    choices: {},
+    worldsLost: 0,
+    zeal: Math.min(100, ZEAL_START + (fx.zeal ?? 0)),
+    pendingEvent: null,
+    usedEvents: [],
     hero: hero.id,
     chapter: 0,
     progress: { built: 0, held: 0 },
@@ -70,6 +80,7 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
     fleets,
     production: { league: STARTING_PRODUCTION + (fx.production ?? 0), machines: STARTING_PRODUCTION, unallied: 0 },
     queue: [],
+    projects: [],
     capitals: { league: 'salusa', machines: 'corrin' },
     winner: null,
   };

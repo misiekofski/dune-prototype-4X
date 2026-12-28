@@ -4,7 +4,7 @@ import { entries, findPath, unitCount, type Fleet, type StarSystem, type TurnRep
 import { PLANET_LOOKS, effectCanvases, planetCanvas, shipCanvas, type Look, type ShipId } from './art';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
-import { newCampaign, showChapter } from './intro';
+import { newCampaign, showChapter, showDecision } from './intro';
 import { PLAYER, busy, command, hero, select, setBusy, store } from './store';
 import { hideTip, showOverlay, showTip, toast } from './ui';
 
@@ -25,7 +25,12 @@ const NAMED_LOOK: Record<string, Look> = {
 };
 const LOOKS = Object.keys(PLANET_LOOKS) as Look[];
 const lookOf = (id: string) => NAMED_LOOK[id] ?? LOOKS[[...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % LOOKS.length];
-const radiusOf = (s: StarSystem) => (s.capital ? 18 : 8 + s.industry * 1.6);
+// Size is fixed at first sight so planets don't resize when an Industrial Complex raises industry.
+const radii = new Map<string, number>();
+const radiusOf = (s: StarSystem) => {
+  if (!radii.has(s.id)) radii.set(s.id, s.capital ? 18 : 8 + s.industry * 1.6);
+  return radii.get(s.id)!;
+};
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 interface FleetView {
@@ -41,7 +46,8 @@ export class MapScene extends Phaser.Scene {
   private halos = new Map<string, Phaser.GameObjects.Image>();
   private capRings = new Map<string, Phaser.GameObjects.Image>();
   private fleets = new Map<string, FleetView>();
-  private orbiters: { img: Phaser.GameObjects.Image; x: number; y: number; r: number; phase: number }[] = [];
+  private orbiters: { id: string; img: Phaser.GameObjects.Image; x: number; y: number; r: number; phase: number }[] = [];
+  private shields = new Map<string, Phaser.GameObjects.Image>(); // fortress bubbles
   private lanes!: Phaser.GameObjects.Graphics;
   private paths!: Phaser.GameObjects.Graphics;
   private selRing!: Phaser.GameObjects.Image;
@@ -64,6 +70,8 @@ export class MapScene extends Phaser.Scene {
     // Phaser reuses this instance on scene.restart(), so reset per-run state.
     if (busy) setBusy(false); // a restart cancels any running turn animation
     this.halos.clear();
+    this.shields.clear();
+    radii.clear();
     this.capRings.clear();
     this.fleets.clear();
     this.orbiters = [];
@@ -161,7 +169,9 @@ export class MapScene extends Phaser.Scene {
     const planet = this.add.image(x, y, `planet-${lookOf(sys.id)}`).setDisplaySize(r * 2, r * 2);
     this.tweens.add({ targets: planet, angle: 360, duration: 50000 + Math.random() * 70000, repeat: -1 });
     this.add.image(x, y, 'shade').setDisplaySize(r * 2, r * 2);
-    if (sys.shipyard) this.orbiters.push({ img: this.add.image(x, y, 'station').setScale(0.55), x, y, r: r + 9, phase: Math.random() * 6.3 });
+    const shield = this.add.image(x, y, 'shield').setDisplaySize(r * 3.4, r * 3.4).setBlendMode(ADD).setVisible(false);
+    this.tweens.add({ targets: shield, scale: shield.scale * 1.06, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.shields.set(sys.id, shield);
     const isHome = sys.id === hero().home;
     const baseColor = isHome ? hero().color : '#c8cdd8';
     const label = this.add
@@ -252,6 +262,12 @@ export class MapScene extends Phaser.Scene {
     for (const sys of game.systems) {
       this.halos.get(sys.id)!.setTint(OWNER_COLOR[sys.owner]);
       this.capRings.get(sys.id)?.setTint(OWNER_COLOR[sys.owner]);
+      this.shields.get(sys.id)!.setVisible(sys.upgrades.fortress > 0).setTint(OWNER_COLOR[sys.owner]).setAlpha(0.25 + 0.2 * sys.upgrades.fortress);
+      if (sys.shipyard && !this.orbiters.some((o) => o.id === sys.id)) {
+        const x = px(sys.x);
+        const y = py(sys.y);
+        this.orbiters.push({ id: sys.id, img: this.add.image(x, y, 'station').setScale(0.55), x, y, r: radiusOf(sys) + 9, phase: Math.random() * 6.3 });
+      }
     }
 
     const sel = game.systems.find((s) => s.id === selectedSystem);
@@ -390,10 +406,11 @@ export class MapScene extends Phaser.Scene {
       );
       return;
     }
+    // Chapter card first (if any), then the turn's dilemma (if any).
     if (report.chapterComplete != null) {
       sfx.capture();
-      showChapter(game.chapter, report.chapterComplete);
-    }
+      showChapter(game.chapter, report.chapterComplete, () => showDecision());
+    } else showDecision();
     sfx.turn();
     toast(`<b>Turn ${game.turn}</b>`, 'info', 1800);
     for (const t of threats(game)) {

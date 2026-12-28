@@ -1,7 +1,7 @@
-import { CHAPTERS, HEROES, NAMED_WORLDS, PROLOGUE, type HeroId } from '@jihad/content';
+import { CHAPTERS, EVENTS, HEROES, NAMED_WORLDS, PROLOGUE, UNITS, type Effects, type HeroId, type UnitId } from '@jihad/content';
 import { objectiveLine } from './advisor';
 import { sfx } from './sfx';
-import { hero, restart, store } from './store';
+import { command, hero, restart, store } from './store';
 import { toast } from './ui';
 
 const el = document.getElementById('intro')!;
@@ -95,6 +95,53 @@ export function showIntro(onChoose: (hero: HeroId) => void, canCancel: boolean) 
   };
   el.hidden = false;
   render();
+}
+
+const signed = (n: number) => (n > 0 ? `+${n}` : `−${Math.abs(n)}`);
+
+/** Human-readable summary of a dilemma option's effects. */
+export function effectText(e: Effects): string {
+  const parts: string[] = [];
+  if (e.zeal) parts.push(`${signed(e.zeal)} Zeal`);
+  if (e.production) parts.push(`${signed(e.production)} production`);
+  for (const [id, n] of Object.entries(e.units ?? {})) parts.push(`+${n} ${UNITS[id as UnitId].name}${n! > 1 ? 's' : ''}`);
+  if (e.attack) parts.push(`+${Math.round(e.attack * 100)}% damage`);
+  if (e.machineProduction) parts.push(`${signed(e.machineProduction)} machine production`);
+  if (e.capitalIndustry) parts.push(`${signed(e.capitalIndustry)} industry at Salusa`);
+  if (e.randomIndustry) parts.push(`${signed(e.randomIndustry)} industry on one world`);
+  return parts.join(' · ') || 'No effect';
+}
+
+/** The pending story dilemma, if any. Choosing applies it and shows the outcome. */
+export function showDecision(onDone?: () => void) {
+  const ev = EVENTS.find((e) => e.id === store.game.pendingEvent);
+  if (!ev) return onDone?.();
+  el.innerHTML = `<div class="intro-card story decision">
+    <div class="chapter">A decision awaits</div>
+    <h2>${ev.title}</h2>
+    <p>${ev.text}</p>
+    <p class="speaker">— ${ev.speaker}</p>
+    <div class="choices">${ev.options
+      .map(
+        (o, i) => `<button class="choice" data-choice="${i}">
+          <b>${o.label}</b>
+          <span class="effects">${effectText(o.effects)}</span>
+        </button>`,
+      )
+      .join('')}</div>
+  </div>`;
+  el.hidden = false;
+  el.querySelector<HTMLElement>('.choice')?.focus();
+  el.onclick = (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-choice]');
+    if (!btn) return;
+    const option = Number(btn.dataset.choice);
+    sfx.order();
+    close();
+    command({ type: 'choose', eventId: ev.id, option });
+    toast(`<b>${ev.title}:</b> ${ev.options[option].outcome}`, 'good', 6000);
+    onDone?.();
+  };
 }
 
 function close() {

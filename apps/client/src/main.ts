@@ -1,6 +1,6 @@
 import './style.css';
 import Phaser from 'phaser';
-import { introOpen, newCampaign } from './intro';
+import { introOpen, newCampaign, showDecision } from './intro';
 import { H, MapScene, W } from './map';
 import { renderPanel } from './panel';
 import { endTurn, hadSave, nextIdleFleet, select, subscribe } from './store';
@@ -42,3 +42,4 @@ addEventListener('keydown', (e) => {
 
 renderPanel();
 if (!hadSave) newCampaign(false);
+else showDecision(); // resume an unanswered dilemma from the save

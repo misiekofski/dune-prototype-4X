@@ -1,4 +1,4 @@
-import { FACTION_NAMES, UNITS, type FactionId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
 import type { GameState, Units } from './types';
@@ -52,7 +52,7 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
     // Simultaneous fire: compute all hits before applying any.
     const hits = alive.map((f) => ({
       to: alive.find((o) => o !== f)!,
-      dmg: attackOf(sides.get(f)!) * s.attackBonus[f] * (0.8 + 0.4 * nextRandom(s)),
+      dmg: attackOf(sides.get(f)!) * s.attackBonus[f] * (f === 'league' ? zealBand(s.zeal).attack : 1) * (0.8 + 0.4 * nextRandom(s)),
       robotic: isRobotic(sides.get(f)!),
     }));
     for (const h of hits) applyDamage(sides.get(h.to)!, h.dmg, h.robotic);

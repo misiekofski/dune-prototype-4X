@@ -193,7 +193,9 @@ Deploy happens on every push from M0 onward, so each milestone is playable on th
 - Guided campaign (`content/CHAPTERS`): 6 chapters with objectives and rewards. Machine aggression and income rise per chapter (passive, defend, raid, assault).
 - The machine AI plans right after a turn resolves, so its routes are telegraphed one turn ahead. The hero advisor gives a next-step tip, and `battleOdds` (Monte Carlo over the real combat code) gives win chances.
 - Idle fleets in the same system auto-merge. A campaign balance test (`packages/ai/src/campaign.test.ts`) has a gather-and-strike bot win all 5 seeds in 13–19 turns.
-- Saves are now `version: 3`. Older saves are dropped.
+- Planet development: Industrial Complex, Shield Fortress, Orbital Shipyard (one project per world per turn, buildings survive capture). Garrisons regrow +1 per turn.
+- Zeal meter (0–100, four bands with production and damage effects) and 12 story dilemmas, one every 3 turns (`content/EVENTS`, `sim/events.ts`).
+- Saves are now `version: 5`. Older saves are dropped.
 
 ## 5. Open questions (decide later, not blocking M0–M2)
 - Art direction: minimal vector "war-room" map vs illustrated planets.

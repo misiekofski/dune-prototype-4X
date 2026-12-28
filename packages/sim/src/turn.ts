@@ -1,5 +1,6 @@
-import { CHAPTERS, FACTION_NAMES, HEROES, UNITS, type FactionId, type Objective, type UnitId } from '@jihad/content';
+import { CHAPTERS, FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
 import { entries, resolveCombat, unitCount } from './combat';
+import { clampZeal, maybeQueueEvent } from './events';
 import { getSystem } from './graph';
 import type { Fleet, GameState, StarSystem, TurnReport } from './types';
 
@@ -19,15 +20,36 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
     f.systemId = next;
   }
 
+  const zealBefore = s.zeal;
   for (const sys of s.systems) {
     if (resolveCombat(s, sys.id, events)) report.battles.push(sys.id);
     s.fleets = s.fleets.filter((f) => unitCount(f.units) > 0);
-    if (capture(s, sys, events)) report.captures.push(sys.id);
+    const before = sys.owner;
+    if (!capture(s, sys, events)) continue;
+    report.captures.push(sys.id);
+    if (sys.owner === PLAYER) s.zeal += before === 'machines' ? ZEAL_ON_CAPTURE.machines : ZEAL_ON_CAPTURE.unallied;
+    else if (before === PLAYER) {
+      s.zeal += ZEAL_ON_LOSS;
+      s.worldsLost++;
+    }
+  }
+  // Fervor fades toward the middle unless victories (or choices) feed it.
+  if (s.zeal === zealBefore) s.zeal += Math.sign(ZEAL_START - s.zeal);
+  s.zeal = clampZeal(s.zeal);
+  const bandBefore = zealBand(zealBefore).name;
+  const bandNow = zealBand(s.zeal);
+  if (bandNow.name !== bandBefore) events.push(`Zeal: the League is now ${bandNow.name}. ${bandNow.text}`);
+
+  // Garrisons regrow on worlds that are not under attack.
+  for (const sys of s.systems) {
+    const besieged = s.fleets.some((f) => f.systemId === sys.id && f.owner !== sys.owner);
+    if (!besieged && sys.defense < sys.maxDefense) sys.defense++;
   }
 
   const income: Record<FactionId, number> = { league: 0, machines: 0, unallied: 0 };
   for (const sys of s.systems) income[sys.owner] += sys.industry;
   income.machines = Math.floor(income.machines * (CHAPTERS[s.chapter]?.machineIncome ?? 1));
+  income.league = Math.floor(income.league * bandNow.income);
   for (const f of Object.keys(income) as FactionId[]) s.production[f] += income[f];
 
   for (const b of s.queue) {
@@ -41,12 +63,28 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   }
   s.queue = [];
 
+  for (const p of s.projects) {
+    const sys = getSystem(s, p.systemId);
+    if (sys.owner !== p.faction) continue; // world lost before completion
+    if (p.upgrade === 'factory') {
+      sys.upgrades.factory++;
+      sys.industry += FACTORY_INDUSTRY;
+    } else if (p.upgrade === 'fortress') {
+      sys.upgrades.fortress++;
+      sys.maxDefense += FORTRESS_DEFENSE;
+      sys.defense += FORTRESS_DEFENSE;
+    } else sys.shipyard = true;
+    if (p.faction === PLAYER) events.push(`${UPGRADES[p.upgrade].name} completed at ${sys.name}.`);
+  }
+  s.projects = [];
+
   mergeIdle(s, report);
 
   if (getSystem(s, s.capitals.league).owner !== 'league') s.winner = 'machines';
   else if (getSystem(s, s.capitals.machines).owner !== 'machines') s.winner = 'league';
   if (s.winner) events.push(`${FACTION_NAMES[s.winner]} win the war.`);
   else advanceCampaign(s, report);
+  maybeQueueEvent(s);
 
   s.turn++;
   return { state: s, report };

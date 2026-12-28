@@ -139,3 +139,61 @@ describe('replay', () => {
     expect(play()).toMatchSnapshot();
   });
 });
+
+describe('planet development', () => {
+  it('factory adds industry, fortress adds defense, shipyard enables builds', () => {
+    let s = newGame(7);
+    s.production.league = 100;
+    s = applyCommand(s, 'league', { type: 'upgrade', systemId: 'ginaz', upgrade: 'factory' });
+    s = applyCommand(s, 'league', { type: 'upgrade', systemId: 'rossak', upgrade: 'fortress' });
+    s = applyCommand(s, 'league', { type: 'upgrade', systemId: 'poritrin', upgrade: 'factory' });
+    expect(() => applyCommand(s, 'league', { type: 'upgrade', systemId: 'ginaz', upgrade: 'fortress' })).toThrow(); // one project per world per turn
+    const ginaz = getSystem(s, 'ginaz').industry;
+    const rossak = getSystem(s, 'rossak').maxDefense;
+    s = resolveTurn(s).state;
+    expect(getSystem(s, 'ginaz').industry).toBe(ginaz + 2);
+    expect(getSystem(s, 'rossak').maxDefense).toBe(rossak + 3);
+    s = applyCommand(s, 'league', { type: 'upgrade', systemId: 'ginaz', upgrade: 'shipyard' });
+    s = resolveTurn(s).state;
+    expect(getSystem(s, 'ginaz').shipyard).toBe(true);
+    expect(() => applyCommand(s, 'league', { type: 'upgrade', systemId: 'ginaz', upgrade: 'shipyard' })).toThrow(); // maxed
+  });
+
+  it('garrisons regrow when not besieged', () => {
+    const s = newGame(7);
+    getSystem(s, 'ginaz').defense = 0;
+    expect(getSystem(resolveTurn(s).state, 'ginaz').defense).toBe(1);
+  });
+});
+
+describe('zeal and dilemmas', () => {
+  it('rises on liberating a world and drifts back toward 50', () => {
+    const s = newGame(7, 'xavier');
+    expect(s.zeal).toBe(50);
+    s.fleets = [{ id: 'f1', owner: 'league', systemId: 'harmonthep', units: { ballista: 10 }, path: [] }];
+    const after = resolveTurn(s).state;
+    expect(after.zeal).toBe(53); // unallied world liberated
+    expect(resolveTurn(after).state.zeal).toBe(52); // no news: fervor fades
+  });
+
+  it('high zeal boosts League damage odds', () => {
+    const low = newGame(7, 'xavier');
+    const high = newGame(7, 'xavier');
+    high.zeal = 95;
+    const units = { frigate: 6 };
+    expect(battleOdds(high, 'league', units, 'harmonthep')!).toBeGreaterThanOrEqual(battleOdds(low, 'league', units, 'harmonthep')!);
+  });
+
+  it('queues a dilemma every 3rd turn and applies the chosen effects', () => {
+    let s = newGame(7, 'xavier');
+    s = resolveTurn(s).state; // -> turn 2
+    expect(s.pendingEvent).toBeNull();
+    s = resolveTurn(s).state; // -> turn 3
+    expect(s.pendingEvent).not.toBeNull();
+    const before = { zeal: s.zeal, prod: s.production.league };
+    s = applyCommand(s, 'league', { type: 'choose', eventId: s.pendingEvent!, option: 0 });
+    expect(s.pendingEvent).toBeNull();
+    expect(s.zeal !== before.zeal || s.production.league !== before.prod || s.fleets.length > 0).toBe(true);
+    expect(() => applyCommand(s, 'league', { type: 'choose', eventId: 'martyr', option: 0 })).toThrow(); // nothing pending
+  });
+});

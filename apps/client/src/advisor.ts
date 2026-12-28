@@ -1,6 +1,6 @@
 // The hero-advisor: reads the game state and says, in one sentence, what to do next.
 import { CHAPTERS, UNITS, type Objective } from '@jihad/content';
-import { battleOdds, findPath, objectiveDone, unitCount, type Fleet, type GameState } from '@jihad/sim';
+import { battleOdds, findPath, objectiveDone, unitCount, upgradeCost, type Fleet, type GameState } from '@jihad/sim';
 import { PLAYER } from './store';
 
 export interface Advice {
@@ -50,6 +50,7 @@ export function cachedOdds(g: GameState, f: Fleet, target: string): number | nul
 
 export function advise(g: GameState, selectedFleet: string | null): Advice {
   if (g.winner) return { text: g.winner === PLAYER ? 'We have won. Humanity is free.' : 'All is lost.' };
+  if (g.pendingEvent) return { text: 'A decision awaits our answer. Choose before we end the turn.' };
   const ch = CHAPTERS[g.chapter];
   const idle = g.fleets.filter((f) => f.owner === PLAYER && !f.path.length);
   const yards = g.systems.filter((s) => s.owner === PLAYER && s.shipyard).map((s) => s.name);
@@ -59,8 +60,11 @@ export function advise(g: GameState, selectedFleet: string | null): Advice {
     const here = leagueShipsAt(g, t.target);
     const coming = g.fleets.some((f) => f.owner === PLAYER && f.path.at(-1) === t.target);
     if (t.turns <= 2 && here < t.size && !coming) {
+      const sys = g.systems.find((s) => s.id === t.target)!;
+      const fortCost = upgradeCost(sys, 'fortress');
+      const canFortify = fortCost !== null && g.production.league >= fortCost && !g.projects.some((p) => p.systemId === sys.id);
       return {
-        text: `Warning: ${t.size} machine ships will hit ${nameOf(g, t.target)} in ${turnsText(t.turns)}. ${here ? `Only ${here} of our ships are there.` : 'It is undefended!'} Send a fleet there, or accept the loss and strike elsewhere.`,
+        text: `Warning: ${t.size} machine ships will hit ${sys.name} in ${turnsText(t.turns)}. ${here ? `Only ${here} of our ships are there.` : 'It is undefended!'} Send a fleet there${canFortify ? `, or build a Shield Fortress on ${sys.name} (+3 defense)` : ''}.`,
       };
     }
   }
@@ -103,7 +107,15 @@ export function advise(g: GameState, selectedFleet: string | null): Advice {
     }
   }
 
-  // 3. Nothing urgent.
+  // 3. Nothing urgent: grow the economy, then the fleet.
+  const factorySite = g.systems
+    .filter((s) => s.owner === PLAYER && !g.projects.some((p) => p.systemId === s.id))
+    .map((s) => ({ s, cost: upgradeCost(s, 'factory') }))
+    .filter((x) => x.cost !== null && x.cost <= g.production.league)
+    .sort((a, b) => a.cost! - b.cost! || b.s.industry - a.s.industry)[0];
+  if (factorySite && g.turn % 2 === 0) {
+    return { text: `Invest in ${factorySite.s.name}: an Industrial Complex (${factorySite.cost} production) adds +2 industry every turn. Click the world to develop it.` };
+  }
   if (g.production.league >= UNITS.ballista.cost && yards.length) return { text: `We have ${g.production.league} production. Build ships at ${yards[0]} before the next fight.` };
   if (idle.length && !selectedFleet) return { text: `${idle.length} fleet(s) have no orders. Press N to cycle through them, or End turn to wait.`, endTurn: true };
   return { text: 'All orders given. Press End turn.', endTurn: true };

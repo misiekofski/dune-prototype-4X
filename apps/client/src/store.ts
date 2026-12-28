@@ -52,7 +52,7 @@ export function setBusy(b: boolean) {
 }
 
 export function endTurn() {
-  if (store.game.winner || busy) return;
+  if (store.game.winner || busy || store.game.pendingEvent) return;
   const { state, report } = resolveTurn(store.game);
   store.game = withMachineOrders(state);
   store.report = report;
@@ -106,7 +106,7 @@ function fresh(hero?: HeroId): Store {
 function load(): Store | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    if (data?.game?.version !== 3) return null; // older saves are dropped
+    if (data?.game?.version !== 6) return null; // older saves are dropped
     return { game: data.game, report: data.report ?? null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
   } catch {
     return null;
