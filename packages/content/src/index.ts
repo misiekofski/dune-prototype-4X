@@ -438,3 +438,72 @@ export const LEAGUE_CHEERS = [
   'The Jihad advances. The thinking machines will burn.',
   'Another world freed from Omnius.',
 ];
+
+// ---- Achievements (kept across campaigns; checks live in the client) ----
+
+export interface Achievement {
+  id: string;
+  title: string;
+  desc: string;
+  icon: string;
+}
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: 'first_blow', icon: '⚔', title: 'The First Blow', desc: 'Complete chapter 1.' },
+  { id: 'victory', icon: '☀', title: 'The Evermind Falls', desc: 'Win the campaign.' },
+  { id: 'win_serena', icon: 'S', title: 'Mother of the Jihad', desc: 'Win as Serena Butler.' },
+  { id: 'win_xavier', icon: 'X', title: "Primero's Honor", desc: 'Win as Xavier Harkonnen.' },
+  { id: 'win_vorian', icon: 'V', title: "Turncoat's Revenge", desc: 'Win as Vorian Atreides.' },
+  { id: 'win_norma', icon: 'N', title: 'The Mathematics of War', desc: 'Win as Norma Cenva.' },
+  { id: 'all_heroes', icon: '✦', title: 'Legends of the Jihad', desc: 'Win with all four heroes.' },
+  { id: 'swift', icon: '➶', title: 'Lightning Jihad', desc: 'Win before turn 30.' },
+  { id: 'untouched', icon: '⛨', title: 'Not One Step Back', desc: 'Win without losing a single world.' },
+  { id: 'purity', icon: '✋', title: 'Purity of the Flesh', desc: 'Win without trading with the Tlulaxa.' },
+  { id: 'holy_fire', icon: '♨', title: 'Holy Fire', desc: 'Reach 90 Zeal.' },
+  { id: 'liberator', icon: '⚑', title: 'Liberator', desc: 'Hold 15 worlds at once.' },
+  { id: 'shield_wall', icon: '◈', title: 'Shield Wall', desc: 'Have 3 worlds with a level 2 Shield Fortress.' },
+  { id: 'forges', icon: '⚙', title: 'Forges of the League', desc: 'Reach 60 total League industry.' },
+  { id: 'know_enemy', icon: '⚛', title: 'Know Thy Enemy', desc: 'Study a captured robot instead of destroying it.' },
+];
+
+// ---- Lore codex (kept across campaigns) ----
+
+export type CodexUnlock =
+  | { kind: 'start' }
+  | { kind: 'hero'; id: HeroId }
+  | { kind: 'event'; id: string }
+  | { kind: 'capture'; system: string }
+  | { kind: 'chapter'; index: number } // chapter completed
+  | { kind: 'victory' };
+
+export interface CodexEntry {
+  id: string;
+  category: 'People' | 'Worlds' | 'Machines' | 'Lore';
+  title: string;
+  text: string;
+  unlock: CodexUnlock;
+}
+
+// Written for this game; inspired by the Legends of Dune setting, not quoted from it.
+export const CODEX: CodexEntry[] = [
+  { id: 'league', category: 'Lore', title: 'The League of Nobles', unlock: { kind: 'start' }, text: 'A loose alliance of free human worlds, ruled by quarrelling noble houses from Salusa Secundus. For centuries it survived by hiding behind shields and distance. The Jihad has forced it to fight.' },
+  { id: 'shields', category: 'Lore', title: 'Holtzman Shields', unlock: { kind: 'start' }, text: "Energy shields devised by Tio Holtzman of Poritrin. They slow fast projectiles, which blunts the machines' kinetic weapons. Every League warship carries one." },
+  { id: 'omnius', category: 'Machines', title: 'Omnius', unlock: { kind: 'start' }, text: 'The Evermind: a computer intelligence that rules the Synchronized Worlds. Each world runs its own copy, kept in step by update ships that carry its latest thoughts between the stars.' },
+  { id: 'erasmus', category: 'Machines', title: 'Erasmus', unlock: { kind: 'start' }, text: 'An independent robot obsessed with understanding humanity. His experiments are cruel because he does not see cruelty, only data. His killing of a child on Earth lit the fire of the Jihad.' },
+  { id: 'salusa', category: 'Worlds', title: 'Salusa Secundus', unlock: { kind: 'start' }, text: 'Capital of the League and seat of its Parliament. Its fall would end the free human worlds. Defend it above all else.' },
+  { id: 'serena', category: 'People', title: 'Serena Butler', unlock: { kind: 'hero', id: 'serena' }, text: "Daughter of the League's Viceroy. She went to Giedi Prime to help its people and came back having lost everything. Her grief became the voice of a holy war." },
+  { id: 'xavier', category: 'People', title: 'Xavier Harkonnen', unlock: { kind: 'hero', id: 'xavier' }, text: 'An officer of the Armada who puts duty before himself. Men follow him because he never asks them to go where he would not.' },
+  { id: 'vorian', category: 'People', title: 'Vorian Atreides', unlock: { kind: 'hero', id: 'vorian' }, text: 'Son of a Titan, raised to serve the machines. When he learned what his masters truly were, he defected, and brought their secrets with him.' },
+  { id: 'norma', category: 'People', title: 'Norma Cenva', unlock: { kind: 'hero', id: 'norma' }, text: 'A Rossak mathematician whose mind outstrips her small body. Her equations may one day let ships fold space itself.' },
+  { id: 'iblis', category: 'People', title: 'Iblis Ginjo', unlock: { kind: 'event', id: 'martyr' }, text: "Once a slave overseer for the machines, now the Jihad's great organizer. He understands crowds the way Omnius understands numbers, and he is just as dangerous." },
+  { id: 'cogitors', category: 'Lore', title: 'The Cogitors', unlock: { kind: 'event', id: 'cogitor' }, text: 'Ancient human brains preserved in life-sustaining fluid, devoted to pure thought. They claim neutrality in all things, even this war.' },
+  { id: 'tlulaxa', category: 'Lore', title: 'The Tlulaxa', unlock: { kind: 'event', id: 'tlulaxa' }, text: 'A secretive people who sell vat-grown organs to the wounded of the League. Nobody asks where the raw material comes from. Perhaps someone should.' },
+  { id: 'sorceresses', category: 'Lore', title: 'The Sorceresses of Rossak', unlock: { kind: 'event', id: 'sorceresses' }, text: 'Women of Rossak whose telepathic powers can overwhelm machine minds, at the cost of their own lives.' },
+  { id: 'ginaz', category: 'Lore', title: 'The Swordmasters of Ginaz', unlock: { kind: 'event', id: 'swordmasters' }, text: 'Warriors trained to fight robots blade to blade. Their discipline is as hard as the steel they carry.' },
+  { id: 'harmonthep', category: 'Worlds', title: 'Harmonthep', unlock: { kind: 'capture', system: 'harmonthep' }, text: 'An Unallied world of marshes and small towns. It belongs to neither side, which in this war means it belongs to whoever arrives first.' },
+  { id: 'arrakis', category: 'Worlds', title: 'Arrakis', unlock: { kind: 'capture', system: 'arrakis' }, text: 'A desert world at the edge of everything, home to giant sandworms and a strange spice that sharpens the mind. Few in the League have heard of it. That will change.' },
+  { id: 'richese', category: 'Worlds', title: 'Richese', unlock: { kind: 'capture', system: 'richese' }, text: 'A gateway world on the machine frontier. Its capture opened the road to the heart of the Synchronized Worlds.' },
+  { id: 'bela', category: 'Worlds', title: 'Bela Tegeuse', unlock: { kind: 'capture', system: 'bela' }, text: 'A dim world of machine foundries, where warships rolled off the lines without rest. Silencing it saved countless lives.' },
+  { id: 'update_ships', category: 'Machines', title: 'Synchronized Worlds', unlock: { kind: 'chapter', index: 2 }, text: "Every machine world thinks with the same mind, but not at the same moment. Update ships carry Omnius's thoughts between worlds, and a world left without updates grows out of date." },
+  { id: 'commandment', category: 'Lore', title: 'The Commandment', unlock: { kind: 'victory' }, text: '"Thou shalt not make a machine in the likeness of a human mind." Born in the ashes of this war, the rule will outlive every world in it.' },
+];

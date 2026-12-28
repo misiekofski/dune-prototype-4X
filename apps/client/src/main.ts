@@ -3,7 +3,8 @@ import Phaser from 'phaser';
 import { introOpen, newCampaign, showDecision } from './intro';
 import { H, MapScene, W } from './map';
 import { renderPanel } from './panel';
-import { endTurn, hadSave, nextIdleFleet, select, subscribe } from './store';
+import { checkMeta } from './meta';
+import { endTurn, hadSave, nextIdleFleet, select, store, subscribe } from './store';
 
 let game: Phaser.Game | null = null;
 // Canvas text can't swap fonts later, so start the map once the web fonts are in (or failed, e.g. offline).
@@ -24,6 +25,7 @@ void Promise.race([fontsLoaded, fontTimeout]).then(() => {
 subscribe(() => {
   const scene = game?.scene.getScene('map') as MapScene | null | undefined;
   if (scene?.sys.isActive()) scene.sync();
+  checkMeta(store.game);
   renderPanel();
 });
 
@@ -40,6 +42,7 @@ addEventListener('keydown', (e) => {
   } else if (e.code === 'Escape') select(null);
 });
 
+if (hadSave) checkMeta(store.game); // a fresh visit has only a placeholder game until a hero is chosen
 renderPanel();
 if (!hadSave) newCampaign(false);
 else showDecision(); // resume an unanswered dilemma from the save

@@ -4,6 +4,7 @@ import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
 import { isMuted, sfx, toggleMute } from './sfx';
 import { newCampaign, showDecision } from './intro';
+import { metaCounts, showAchievements, showCodex } from './meta';
 import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, store } from './store';
 
 const panel = document.getElementById('panel')!;
@@ -83,7 +84,7 @@ export function renderPanel() {
         : ''
     }
     ${helpHtml()}
-    <footer><button data-act="new" class="secondary">New game</button></footer>`;
+    <footer class="row"><button data-act="codex">Codex ${metaCounts().codex}</button><button data-act="achievements">Achievements ${metaCounts().achievements}</button><button data-act="new" class="secondary">New game</button></footer>`;
 }
 
 function helpHtml() {
@@ -213,6 +214,8 @@ panel.addEventListener('click', (e) => {
   if (act === 'end') endTurn();
   else if (act === 'idle') nextIdleFleet();
   else if (act === 'decide') showDecision();
+  else if (act === 'codex') showCodex();
+  else if (act === 'achievements') showAchievements();
   else if (act === 'mute') {
     toggleMute();
     sfx.click();

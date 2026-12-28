@@ -195,7 +195,8 @@ Deploy happens on every push from M0 onward, so each milestone is playable on th
 - Idle fleets in the same system auto-merge. A campaign balance test (`packages/ai/src/campaign.test.ts`) has a gather-and-strike bot win all 5 seeds in 13–19 turns.
 - Planet development: Industrial Complex, Shield Fortress, Orbital Shipyard (one project per world per turn, buildings survive capture). Garrisons regrow +1 per turn.
 - Zeal meter (0–100, four bands with production and damage effects) and 12 story dilemmas, one every 3 turns (`content/EVENTS`, `sim/events.ts`).
-- Saves are now `version: 5`. Older saves are dropped.
+- 15 achievements and a 20-entry lore codex, both kept across campaigns in localStorage (`jihad.meta`). Unlock checks live in `client/meta.ts`.
+- Saves are now `version: 6`. Older saves are dropped. Meta progress is stored separately and survives that.
 
 ## 5. Open questions (decide later, not blocking M0–M2)
 - Art direction: minimal vector "war-room" map vs illustrated planets.
