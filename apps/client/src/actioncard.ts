@@ -1,14 +1,12 @@
 // Floating card next to the selected world: everything you can do there, one click away.
-// Left-click a world = this card. Sending a fleet is always explicit: the "Send" button, a drag, or a right-click.
+// Normal mode: left-click a world = this card. Orders mode (a fleet selected) hides it; see renderOrders.
 import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, UNITS, UPGRADES, type UnitId, type UpgradeId } from '@jihad/content';
-import { findPath, unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
-import { cachedOdds } from './advisor';
+import { unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
 import { shipUrl, type ShipId } from './art';
 import { sfx } from './sfx';
 import { PLAYER, command, select, store } from './store';
 
 const card = document.getElementById('action')!;
-const ORDER_EVENT = 'jihad:order'; // same name as map.ts ORDER_EVENT (not imported to avoid a cycle)
 const UP_ICON: Record<UpgradeId, string> = { factory: '⚙', fortress: '⛨', shipyard: '⚓' };
 const BUILDABLE = (Object.keys(UNITS) as UnitId[]).filter((id) => UNITS[id].faction === PLAYER) as ShipId[];
 let hasContent = false;
@@ -20,11 +18,30 @@ function upgradeGain(u: UpgradeId): string {
   return u === 'factory' ? `+${FACTORY_INDUSTRY} industry/turn` : u === 'fortress' ? `+${FORTRESS_DEFENSE} defense` : 'Build ships here';
 }
 
+const orders = document.getElementById('orders')!;
+
+/** Orders-mode banner: makes it obvious that the next click on a world sends the fleet. */
+function renderOrders(): boolean {
+  const f = store.game.fleets.find((x) => x.id === store.selectedFleet && x.owner === PLAYER);
+  orders.hidden = !f;
+  if (f) {
+    orders.innerHTML = `<img src="${shipUrl(leadShip(f))}" alt=""><span><b>Orders: ${unitCount(f.units)} ships</b>Click a destination world · right-click or drag also work</span><button data-ac="cancel">Cancel <kbd>Esc</kbd></button>`;
+  }
+  return !!f;
+}
+
+orders.addEventListener('click', (e) => {
+  if (!(e.target as HTMLElement).closest('[data-ac=cancel]')) return;
+  sfx.click();
+  select(store.selectedSystem);
+});
+
 export function renderAction() {
-  const { game, selectedSystem, selectedFleet } = store;
+  const { game, selectedSystem } = store;
   const sys = game.systems.find((s) => s.id === selectedSystem);
-  hasContent = !!sys && !game.winner;
-  if (!sys || game.winner) {
+  const inOrders = renderOrders();
+  hasContent = !!sys && !game.winner && !inOrders; // orders mode: the map is for choosing a target, not building
+  if (!hasContent || !sys) {
     card.hidden = true;
     lastSystem = null;
     return;
@@ -33,31 +50,17 @@ export function renderAction() {
   const here = game.fleets.filter((f) => f.systemId === sys.id);
   const myFleets = here.filter((f) => f.owner === PLAYER);
   const enemyShips = here.filter((f) => f.owner !== PLAYER).reduce((a, f) => a + unitCount(f.units), 0);
-  const armed = game.fleets.find((f) => f.id === selectedFleet);
   const parts: string[] = [];
 
-  // 1. Send the armed fleet here (explicit order).
-  if (armed && armed.systemId !== sys.id) {
-    const path = findPath(game, armed.systemId, sys.id);
-    const odds = cachedOdds(game, armed, sys.id);
-    const oddsText = odds === null ? 'no enemies' : `${Math.round(odds * 100)}% win chance`;
-    const cls = odds === null ? '' : odds >= 0.7 ? 'good' : odds >= 0.4 ? 'risky' : 'bad';
-    parts.push(`<button class="ac-send primary" data-ac="send">
-      <img src="${shipUrl(leadShip(armed))}" alt=""><span><b>Send ${unitCount(armed.units)} ships here</b>
-      <small>${path ? `${path.length} turn${path.length > 1 ? 's' : ''}` : 'no route'} · <span class="odds ${cls}">${oddsText}</span></small></span>
-    </button>`);
-  }
-
-  // 2. Your fleets here: pick one up to give it orders.
+  // Your fleets here: click one to give it orders (enters orders mode, this card closes).
   if (myFleets.length) {
-    parts.push(`<div class="ac-label">Fleets</div><div class="ac-row">${myFleets
+    parts.push(`<div class="ac-label">Fleets · click to give orders</div><div class="ac-row">${myFleets
       .map(
-        (f) => `<button class="ac-fleet ${f.id === selectedFleet ? 'on' : ''}" data-ac="fleet" data-id="${f.id}" title="${f.id === selectedFleet ? 'Selected' : 'Select to give orders'}">
+        (f) => `<button class="ac-fleet" data-ac="fleet" data-id="${f.id}" title="Give orders">
           <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>${f.path.length ? '<small>moving</small>' : ''}
         </button>`,
       )
       .join('')}</div>`);
-    if (myFleets.some((f) => f.id === selectedFleet)) parts.push('<p class="ac-hint">Drag the fleet onto a world, or right-click a world, to send it.</p>');
   }
 
   // 3. Build ships (own shipyard).
@@ -87,9 +90,9 @@ export function renderAction() {
       .join('')}</div>`);
   }
 
-  // 5. Not ours and nothing armed: say how to attack.
-  if (!mine && !armed) {
-    parts.push(`<p class="ac-hint">${enemyShips ? `${enemyShips} enemy ships here. ` : ''}Select one of your fleets, then send it here.</p>`);
+  // Not ours: say how to attack.
+  if (!mine) {
+    parts.push(`<p class="ac-hint">${enemyShips ? `${enemyShips} enemy ships here. ` : ''}Click one of your fleets, then click this world to attack.</p>`);
   }
 
   card.innerHTML = `<div class="ac-head">
@@ -156,13 +159,9 @@ card.addEventListener('click', (e) => {
   if (ac === 'close') {
     sfx.click();
     select(null);
-  } else if (ac === 'send' && store.selectedFleet) {
-    const fleetId = store.selectedFleet;
-    command({ type: 'move', fleetId, to: sysId });
-    dispatchEvent(new CustomEvent(ORDER_EVENT, { detail: fleetId }));
   } else if (ac === 'fleet' && id) {
     sfx.click();
-    select(sysId, store.selectedFleet === id ? null : id);
+    select(sysId, id); // enter orders mode with this fleet
   } else if (ac === 'build' && id) command({ type: 'build', systemId: sysId, unit: id as UnitId });
   else if (ac === 'upgrade' && id) command({ type: 'upgrade', systemId: sysId, upgrade: id as UpgradeId });
 });

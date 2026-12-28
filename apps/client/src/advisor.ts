@@ -85,8 +85,8 @@ export function advise(g: GameState, selectedFleet: string | null): Advice {
         .sort((a, b) => b.odds - a.odds || a.path!.length - b.path!.length);
       const best = options[0];
       if (g.chapter === 0) {
-        if (!selectedFleet) return { text: `Your ships wait beside Salusa Secundus. Drag them onto ${target} to send them (or click them, then right-click ${target}).` };
-        return { text: `Fleet selected. Drag it onto ${target}, right-click ${target}, or click ${target} and press "Send". Win chance: ${pct(best?.odds ?? 0)}. Then press End turn.` };
+        if (!selectedFleet) return { text: `Click your ships beside Salusa Secundus to give them orders (or press N).` };
+        return { text: `Orders mode: now click ${target} to send the fleet. Win chance: ${pct(best?.odds ?? 0)}. Then press End turn.` };
       }
       if (best && best.odds >= 0.6) {
         return { text: `Send the fleet at ${nameOf(g, best.f.systemId)} to ${target}: ${turnsText(best.path!.length)}, ${pct(best.odds)} win chance.` };

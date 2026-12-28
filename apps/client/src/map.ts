@@ -48,8 +48,6 @@ interface FleetView {
   flying: boolean;
 }
 
-/** Events other modules fire to make the map react (e.g. the action card's "Send" button). */
-export const ORDER_EVENT = 'jihad:order';
 
 export class MapScene extends Phaser.Scene {
   private halos = new Map<string, Phaser.GameObjects.Image>();
@@ -77,7 +75,6 @@ export class MapScene extends Phaser.Scene {
   private targetZoom = 1;
   private anchor = { x: W / 2, y: H / 2 };
   private focusTarget: { x: number; y: number; until: number } | null = null;
-  private onOrder = (e: Event) => this.routePulse((e as CustomEvent<string>).detail);
 
   constructor() {
     super('map');
@@ -116,8 +113,6 @@ export class MapScene extends Phaser.Scene {
       })
       .setDepth(20);
     this.setupInput();
-    addEventListener(ORDER_EVENT, this.onOrder);
-    this.events.once('shutdown', () => removeEventListener(ORDER_EVENT, this.onOrder));
     this.refresh();
   }
 
@@ -362,6 +357,7 @@ export class MapScene extends Phaser.Scene {
     }
 
     this.drawMarkers();
+    this.input.setDefaultCursor(selectedFleet ? 'crosshair' : ''); // '' falls back to the CSS grab cursor
 
     if (store.focusSystem) {
       const s = pos.get(store.focusSystem);
@@ -753,8 +749,7 @@ export class MapScene extends Phaser.Scene {
     const fleetId = this.ptr.dragFleet;
     hideTip();
     if (!fleetId || !this.ptr.snap) return;
-    command({ type: 'move', fleetId, to: this.ptr.snap });
-    this.routePulse(fleetId);
+    this.sendFleet(fleetId, this.ptr.snap);
   }
 
   private onRightClick(kind: string | undefined, id: string | undefined, wp: Phaser.Math.Vector2) {
@@ -762,24 +757,36 @@ export class MapScene extends Phaser.Scene {
     const target = kind === 'system' ? id : kind === 'fleet' ? store.game.fleets.find((x) => x.id === id)?.systemId : undefined;
     if (f && target && target !== f.systemId) {
       this.ripple(wp.x, wp.y, 0x9fd1ff);
-      command({ type: 'move', fleetId: f.id, to: target });
-      this.routePulse(f.id);
+      this.sendFleet(f.id, target);
     } else if (kind === 'system') select(id!);
   }
 
-  /** Left-click on a world only inspects it (action card); it never sends a fleet. The selected fleet stays armed. */
+  /**
+   * Two clear modes:
+   * - Orders mode (one of your fleets selected, banner + crosshair): clicking a world sends the fleet there.
+   * - Normal mode: clicking a world opens its card (build, develop, inspect).
+   */
   private onSystemClick(systemId: string) {
+    const fleet = store.game.fleets.find((f) => f.id === store.selectedFleet);
+    if (fleet && systemId !== fleet.systemId) return this.sendFleet(fleet.id, systemId);
     sfx.click();
-    select(systemId, store.selectedFleet);
+    select(systemId); // also leaves orders mode when clicking the fleet's own world
   }
 
-  /** Left-click on your fleet selects it (again = deselect); on an enemy fleet, inspects its world. */
+  /** Your fleet: enter orders mode (click again to leave). Enemy fleet: attack it in orders mode, else inspect its world. */
   private onFleetClick(fleetId: string) {
     const f = store.game.fleets.find((x) => x.id === fleetId);
     if (!f) return;
+    if (f.owner !== PLAYER) return this.onSystemClick(f.systemId);
     sfx.click();
-    if (f.owner !== PLAYER) select(f.systemId, store.selectedFleet);
-    else select(f.systemId, store.selectedFleet === f.id ? null : f.id);
+    select(f.systemId, store.selectedFleet === f.id ? null : f.id);
+  }
+
+  private sendFleet(fleetId: string, to: string) {
+    command({ type: 'move', fleetId, to });
+    if (store.message) return; // illegal order: keep orders mode, the panel shows why
+    this.routePulse(fleetId);
+    select(null); // order given: back to normal mode
   }
 
   private hoverSystem(systemId: string, p: Phaser.Input.Pointer) {
@@ -800,7 +807,7 @@ export class MapScene extends Phaser.Scene {
     if (this.preview && fleet) {
       const odds = cachedOdds(game, fleet, systemId);
       const oddsText = odds === null ? 'no enemies there' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`;
-      lines.push(`<i>Right-click to send: ${this.preview.length} turn${this.preview.length > 1 ? 's' : ''}</i> · ${oddsText}`);
+      lines.push(`<i>Click to send: ${this.preview.length} turn${this.preview.length > 1 ? 's' : ''}</i> · ${oddsText}`);
     }
     this.tip(lines.join('<br>'), p);
   }
@@ -813,7 +820,7 @@ export class MapScene extends Phaser.Scene {
       .filter(([, n]) => n > 0)
       .map(([id, n]: [UnitId, number]) => `${n}× ${UNITS[id].name}`)
       .join('<br>');
-    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${f.path.length} turn(s)` : '<b>Drag onto a world to send it.</b> Click to select, then right-click a world.') : 'Enemy fleet';
+    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${f.path.length} turn(s)` : '<b>Click to give orders</b> (or drag it onto a world).') : 'Enemy fleet';
     this.tip(`<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`, p);
   }
 

@@ -396,3 +396,26 @@ button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
 .ac-icon { font-size: 15px; }
 .ac-send { padding: 7px 8px; margin: 4px 0 0; }
 .ac-hint { margin-top: 6px; font-size: 12px; }
+
+/* ---- Orders mode banner ---- */
+#orders {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 14px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(24, 44, 70, 0.96), rgba(14, 26, 44, 0.96));
+  border: 1px solid #4f8fd8;
+  box-shadow: 0 0 24px rgba(79, 163, 255, 0.35);
+  clip-path: var(--bevel-sm);
+  animation: toast-in 0.2s ease-out;
+}
+#orders[hidden] { display: none; }
+#orders img { width: 48px; height: 24px; object-fit: contain; }
+#orders span { display: flex; flex-direction: column; font-size: 13px; color: #cfe6ff; }
+#orders b { font: 700 14px var(--font-display); letter-spacing: 0.06em; color: #e6f3ff; }
+#orders button { padding: 6px 10px; }
