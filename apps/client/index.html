@@ -12,7 +12,12 @@
     />
   </head>
   <body>
-    <main id="map"><div id="toasts" aria-live="polite"></div><div id="overlay" hidden></div></main>
+    <main id="map">
+      <div id="toasts" aria-live="polite"></div>
+      <div id="action" hidden></div>
+      <div id="zoom"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="reset" aria-label="Reset view">⌖</button></div>
+      <div id="overlay" hidden></div>
+    </main>
     <aside id="panel"></aside>
     <div id="tooltip" hidden></div>
     <div id="intro" hidden></div>

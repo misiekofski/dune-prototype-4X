@@ -94,7 +94,8 @@ function helpHtml() {
     <p>Complete each chapter's objectives (top of this panel). The last chapter is capturing <b class="machines">Corrin</b>. You lose if <b class="league">Salusa Secundus</b> falls.</p>
     <h3>A turn</h3>
     <ul>
-      <li>Select a fleet (click its ships, or <kbd>N</kbd>), then click a world to send it. Fleets move <b>one lane per turn</b>.</li>
+      <li><b>Send a fleet:</b> drag it onto a world. Or select it, then right-click a world, or click the world and press <b>Send</b> on its card. Fleets move <b>one lane per turn</b>.</li>
+      <li><b>Left-click a world</b> only opens its card (build, develop, inspect). It never moves a fleet.</li>
       <li>Build ships at <b>shipyard</b> worlds (orbiting station). They appear next turn.</li>
       <li>Press <b>End turn</b> (<kbd>Space</kbd>). Everything moves and fights at once.</li>
     </ul>
@@ -130,7 +131,7 @@ function helpHtml() {
       <li>Below 25 the nobles waver (−25% production). From 75 the faithful fight harder (+20% damage). Above 90, fanaticism brings purges (−15% production).</li>
       <li>Every few turns a <b>decision</b> arrives. Each choice has a cost: read the effects before you pick.</li>
     </ul>
-    <p class="dim small">Drag to pan, scroll to zoom. <kbd>Esc</kbd> deselects.</p>
+    <p class="dim small">Camera: drag empty space to pan (it glides), scroll or <kbd>+</kbd>/<kbd>−</kbd> to zoom, arrows or WASD to move, double-click a world to focus. <kbd>Esc</kbd> deselects.</p>
   </details>`;
 }
 
@@ -144,7 +145,7 @@ function fleetHtml(f: Fleet) {
   const status = f.path.length ? `→ ${systemName(f.path.at(-1)!)} · ${f.path.length} turn${f.path.length > 1 ? 's' : ''}` : mine ? 'Awaiting orders' : '';
   return `<div class="fleet ${f.owner} ${sel ? 'sel' : ''}" ${mine ? `data-act="fleet" data-id="${f.id}" role="button" tabindex="0"` : ''}>
     <div class="units">${ships}</div>
-    <div class="dim small">${status}${mine && !sel ? ' · click to select' : ''}${sel ? ' · <b>selected</b>, click a world on the map' : ''}</div>
+    <div class="dim small">${status}${mine && !sel ? ' · click to select' : ''}${sel ? ' · <b>selected</b>: drag it onto a world or right-click one' : ''}</div>
   </div>`;
 }
 

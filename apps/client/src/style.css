@@ -207,7 +207,7 @@ button.pulse { animation: pulse 1.8s ease-in-out infinite; }
   font: 14px/1.4 var(--font-ui);
   pointer-events: none;
 }
-#tooltip b:first-child { font-family: var(--font-display); color: var(--sand); letter-spacing: 0.06em; }
+#tooltip > b:first-child { font-family: var(--font-display); color: var(--sand); letter-spacing: 0.06em; }
 
 #overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 3, 2, 0.72); z-index: 8; animation: toast-in 0.4s ease-out; }
 #overlay[hidden] { display: none; }
@@ -330,3 +330,69 @@ button.pulse { animation: pulse 1.8s ease-in-out infinite; }
 .ach b { font: 600 14px var(--font-display); color: var(--sand); }
 .ach-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--accent); color: var(--accent); font: 700 18px var(--font-display); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .ach.got .ach-icon { background: rgba(224, 138, 53, 0.25); color: #ffd99a; }
+
+/* ---- Floating action card ---- */
+#action {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 272px;
+  padding: 10px 12px 12px;
+  background: rgba(18, 12, 7, 0.95);
+  border: 1px solid #6e4f2a;
+  border-top: 2px solid var(--spice);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+  clip-path: var(--bevel);
+  will-change: transform;
+}
+#action[hidden] { display: none; }
+#action.pop { animation: card-pop 0.22s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes card-pop { from { opacity: 0; scale: 0.92; } }
+.ac-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.ac-head > span { display: flex; flex-direction: column; }
+.ac-head b { font: 700 16px var(--font-display); letter-spacing: 0.06em; color: #f3d9a0; }
+.ac-head small { font-size: 12.5px; }
+.ac-x { padding: 0 8px; font-size: 20px; line-height: 1.2; background: transparent; border-color: transparent; letter-spacing: 0; }
+.ac-stats { display: flex; gap: 12px; margin: 4px 0 6px; color: var(--sand); font-weight: 600; }
+.ac-label { margin: 8px 0 4px; font: 600 10.5px var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
+.ac-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-row button { display: flex; flex-direction: column; align-items: center; gap: 1px; flex: 1 1 0; min-width: 70px; padding: 6px 4px; text-transform: none; letter-spacing: 0.02em; font-size: 12.5px; }
+.ac-row button img { width: 46px; height: 23px; object-fit: contain; }
+.ac-row button small { color: var(--spice); font-weight: 600; font-size: 11.5px; }
+.ac-fleet { flex-direction: row !important; justify-content: center; gap: 6px !important; }
+.ac-fleet b { font: 700 16px var(--font-display); color: var(--league); }
+.ac-fleet.on { border-color: var(--league); background: linear-gradient(180deg, #1f3550, #15243a); box-shadow: inset 0 0 12px rgba(79, 163, 255, 0.35); }
+.ac-icon { font-size: 18px; color: var(--sand); }
+.ac-send { display: flex; align-items: center; gap: 10px; width: 100%; margin: 6px 0 2px; padding: 10px; text-align: left; text-transform: none; letter-spacing: 0.02em; }
+.ac-send img { width: 52px; height: 26px; object-fit: contain; }
+.ac-send span { display: flex; flex-direction: column; }
+.ac-send b { font: 700 14px var(--font-display); }
+.ac-send small { font-size: 12px; font-weight: 600; }
+.odds.good { color: #0f4a12; }
+.odds.risky { color: #5a3a00; }
+.odds.bad { color: #6a0d06; }
+.ac-hint { margin: 8px 0 0; color: var(--dim); font: italic 13px/1.35 var(--font-ui); }
+
+/* ---- Zoom controls ---- */
+#zoom { position: absolute; right: 12px; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
+#zoom button { width: 36px; height: 36px; padding: 0; font: 600 18px var(--font-ui); letter-spacing: 0; background: rgba(28, 20, 12, 0.9); }
+
+/* ---- Tactile buttons ---- */
+button { transition: background 0.15s, color 0.15s, filter 0.15s, transform 0.12s cubic-bezier(0.2, 1.6, 0.4, 1); }
+button:hover:not(:disabled) { transform: translateY(-1px); }
+button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
+#map canvas { cursor: grab; }
+#map canvas:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { #action.pop { animation: none; } button { transition: none; } }
+/* The card never blocks the map: only its buttons take the mouse, clicks elsewhere fall through to the canvas. */
+#action { pointer-events: none; }
+#action button { pointer-events: auto; }
+/* Compact card: covers as little of the map as possible. */
+#action { width: 244px; padding: 8px 10px 10px; }
+.ac-label { margin: 6px 0 3px; }
+.ac-row button { min-width: 0; padding: 4px 3px; font-size: 11.5px; }
+.ac-row button img { width: 36px; height: 18px; }
+.ac-icon { font-size: 15px; }
+.ac-send { padding: 7px 8px; margin: 4px 0 0; }
+.ac-hint { margin-top: 6px; font-size: 12px; }

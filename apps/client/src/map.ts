@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
 import { entries, findPath, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { placeAction } from './actioncard';
 import { PLANET_LOOKS, effectCanvases, planetCanvas, shipCanvas, type Look, type ShipId } from './art';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
@@ -15,6 +16,8 @@ const py = (y: number) => 40 + y * (H - 90);
 
 const MOVE_MS = 1400;
 const BATTLE_MS = 1600; // per battle; battles play one after another
+const MIN_ZOOM = 0.85;
+const MAX_ZOOM = 3;
 const ADD = Phaser.BlendModes.ADD;
 
 const OWNER_COLOR: Record<FactionId, number> = { league: 0x4fa3ff, machines: 0xff4a3a, unallied: 0xd9b45a };
@@ -32,22 +35,29 @@ const radiusOf = (s: StarSystem) => {
   return radii.get(s.id)!;
 };
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+const pctColor = (p: number) => (p >= 0.7 ? '#8fe39a' : p >= 0.4 ? '#ffd27a' : '#ff8a80');
+const defaultFacing = (o: FactionId) => (o === 'league' ? 0 : Math.PI);
 
 interface FleetView {
   box: Phaser.GameObjects.Container;
   ships: Phaser.GameObjects.Container;
   label: Phaser.GameObjects.Text;
-  ring: Phaser.GameObjects.Arc;
+  ring: Phaser.GameObjects.Image;
   owner: FactionId;
   sig: string;
+  flying: boolean;
 }
+
+/** Events other modules fire to make the map react (e.g. the action card's "Send" button). */
+export const ORDER_EVENT = 'jihad:order';
 
 export class MapScene extends Phaser.Scene {
   private halos = new Map<string, Phaser.GameObjects.Image>();
+  private bodies = new Map<string, Phaser.GameObjects.Container>(); // planet + shade + rings, scaled on hover
   private capRings = new Map<string, Phaser.GameObjects.Image>();
+  private shields = new Map<string, Phaser.GameObjects.Image>(); // fortress bubbles
   private fleets = new Map<string, FleetView>();
   private orbiters: { id: string; img: Phaser.GameObjects.Image; x: number; y: number; r: number; phase: number }[] = [];
-  private shields = new Map<string, Phaser.GameObjects.Image>(); // fortress bubbles
   private lanes!: Phaser.GameObjects.Graphics;
   private paths!: Phaser.GameObjects.Graphics;
   private selRing!: Phaser.GameObjects.Image;
@@ -56,11 +66,18 @@ export class MapScene extends Phaser.Scene {
   private lastTaunt = '';
   private seed = 0;
   private turn = 0;
-  private downAt = { x: 0, y: 0 };
-  private dragged = false;
   private merging = new Map<string, string>(); // fleet id -> id it merged into (this turn)
   private markers: Phaser.GameObjects.GameObject[] = []; // objective rings + threat labels, rebuilt on refresh
   private knownThreats = new Set<string>();
+
+  // Input / camera state.
+  private ptr = { downX: 0, downY: 0, dragging: false, dragFleet: null as string | null, snap: null as string | null, lastClickAt: 0, lastClickId: '' };
+  private dragPoint: { x: number; y: number } | null = null;
+  private vel = { x: 0, y: 0 };
+  private targetZoom = 1;
+  private anchor = { x: W / 2, y: H / 2 };
+  private focusTarget: { x: number; y: number; until: number } | null = null;
+  private onOrder = (e: Event) => this.routePulse((e as CustomEvent<string>).detail);
 
   constructor() {
     super('map');
@@ -69,25 +86,23 @@ export class MapScene extends Phaser.Scene {
   create() {
     // Phaser reuses this instance on scene.restart(), so reset per-run state.
     if (busy) setBusy(false); // a restart cancels any running turn animation
-    this.halos.clear();
-    this.shields.clear();
+    for (const m of [this.halos, this.bodies, this.capRings, this.shields, this.fleets, this.merging]) m.clear();
     radii.clear();
-    this.capRings.clear();
-    this.fleets.clear();
     this.orbiters = [];
     this.preview = null;
-    this.merging.clear();
     this.markers = [];
     this.knownThreats = new Set(threats(store.game).map((t) => t.fleetId));
     this.seed = store.game.seed;
     this.turn = store.game.turn;
+    this.targetZoom = 1;
+    this.vel = { x: 0, y: 0 };
 
     this.registerTextures();
     this.drawBackground();
     this.lanes = this.add.graphics();
-    this.paths = this.add.graphics();
+    this.paths = this.add.graphics().setDepth(6);
     for (const sys of store.game.systems) this.addSystem(sys);
-    this.selRing = this.add.image(0, 0, 'selring').setVisible(false).setAlpha(0.9);
+    this.selRing = this.add.image(0, 0, 'selring').setVisible(false).setAlpha(0.9).setDepth(5);
     this.tweens.add({ targets: this.selRing, angle: 360, duration: 9000, repeat: -1 });
     this.sparks = this.add
       .particles(0, 0, 'spark', {
@@ -100,7 +115,9 @@ export class MapScene extends Phaser.Scene {
         emitting: false,
       })
       .setDepth(20);
-    this.setupCamera();
+    this.setupInput();
+    addEventListener(ORDER_EVENT, this.onOrder);
+    this.events.once('shutdown', () => removeEventListener(ORDER_EVENT, this.onOrder));
     this.refresh();
   }
 
@@ -116,6 +133,29 @@ export class MapScene extends Phaser.Scene {
     } else if (!busy) this.refresh(); // mid-animation refreshes would remove dead fleets too early
   }
 
+  // ---------- public camera controls (zoom buttons, keyboard) ----------
+
+  zoomBy(factor: number) {
+    this.targetZoom = Phaser.Math.Clamp(this.targetZoom * factor, MIN_ZOOM, MAX_ZOOM);
+    this.anchor = { x: W / 2, y: H / 2 };
+  }
+
+  resetView() {
+    this.focusOn(W / 2, H / 2, 1);
+  }
+
+  nudge(dx: number, dy: number) {
+    this.focusTarget = null;
+    // Set (not add) the speed per axis, so a held key glides at a steady pace.
+    this.vel = { x: dx || this.vel.x, y: dy || this.vel.y };
+  }
+
+  private focusOn(x: number, y: number, zoom: number) {
+    this.targetZoom = Phaser.Math.Clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    this.focusTarget = { x, y, until: this.time.now + 900 };
+    this.vel = { x: 0, y: 0 };
+  }
+
   // ---------- building ----------
 
   private registerTextures() {
@@ -126,9 +166,11 @@ export class MapScene extends Phaser.Scene {
   }
 
   private drawBackground() {
-    for (let i = 0; i < 7; i++) {
+    // Drawn wider than the map so panning past the edges still shows space.
+    const [x0, y0, w, h] = [-300, -250, W + 600, H + 500];
+    for (let i = 0; i < 8; i++) {
       const n = this.add
-        .image(Math.random() * W, Math.random() * H, 'nebula')
+        .image(x0 + Math.random() * w, y0 + Math.random() * h, 'nebula')
         .setTint(pick([0x8a4a1f, 0x6a2f14, 0x9c5a22, 0x3a2a5f, 0x5a3a1a]))
         .setAlpha(0.22)
         .setScale(2.5 + Math.random() * 2.5)
@@ -137,16 +179,16 @@ export class MapScene extends Phaser.Scene {
         .setAngle(Math.random() * 360);
       this.tweens.add({ targets: n, angle: n.angle + pick([-25, 25]), duration: 90000, yoyo: true, repeat: -1 });
     }
-    for (const [count, factor, maxR, alpha] of [[320, 0.15, 0.9, 0.5], [120, 0.35, 1.5, 0.8]] as const) {
+    for (const [count, factor, maxR, alpha] of [[420, 0.15, 0.9, 0.5], [160, 0.35, 1.5, 0.8]] as const) {
       const g = this.add.graphics().setScrollFactor(factor);
       for (let i = 0; i < count; i++) {
         g.fillStyle(0xffffff, 0.1 + Math.random() * alpha);
-        g.fillCircle(Math.random() * W, Math.random() * H, 0.3 + Math.random() * maxR);
+        g.fillCircle(x0 + Math.random() * w, y0 + Math.random() * h, 0.3 + Math.random() * maxR);
       }
     }
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 50; i++) {
       const s = this.add
-        .image(Math.random() * W, Math.random() * H, 'spark')
+        .image(x0 + Math.random() * w, y0 + Math.random() * h, 'spark')
         .setScale(0.3 + Math.random() * 0.6)
         .setBlendMode(ADD)
         .setScrollFactor(0.6)
@@ -162,16 +204,22 @@ export class MapScene extends Phaser.Scene {
     const halo = this.add.image(x, y, 'glow').setDisplaySize(r * 7, r * 7).setBlendMode(ADD);
     this.tweens.add({ targets: halo, alpha: { from: 0.35, to: 0.75 }, duration: 1600 + Math.random() * 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.halos.set(sys.id, halo);
+
+    const parts: Phaser.GameObjects.GameObject[] = [];
     if (sys.capital) {
-      const ring = this.add.image(x, y, 'ring').setDisplaySize(r * 3.6, r * 1.1).setAngle(-14).setAlpha(0.75);
+      const ring = this.add.image(0, 0, 'ring').setDisplaySize(r * 3.6, r * 1.1).setAngle(-14).setAlpha(0.75);
       this.capRings.set(sys.id, ring);
+      parts.push(ring);
     }
-    const planet = this.add.image(x, y, `planet-${lookOf(sys.id)}`).setDisplaySize(r * 2, r * 2);
+    const planet = this.add.image(0, 0, `planet-${lookOf(sys.id)}`).setDisplaySize(r * 2, r * 2);
     this.tweens.add({ targets: planet, angle: 360, duration: 50000 + Math.random() * 70000, repeat: -1 });
-    this.add.image(x, y, 'shade').setDisplaySize(r * 2, r * 2);
-    const shield = this.add.image(x, y, 'shield').setDisplaySize(r * 3.4, r * 3.4).setBlendMode(ADD).setVisible(false);
+    const shield = this.add.image(0, 0, 'shield').setDisplaySize(r * 3.4, r * 3.4).setBlendMode(ADD).setVisible(false);
     this.tweens.add({ targets: shield, scale: shield.scale * 1.06, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.shields.set(sys.id, shield);
+    parts.push(planet, this.add.image(0, 0, 'shade').setDisplaySize(r * 2, r * 2), shield);
+    const body = this.add.container(x, y, parts);
+    this.bodies.set(sys.id, body);
+
     const isHome = sys.id === hero().home;
     const baseColor = isHome ? hero().color : '#c8cdd8';
     const label = this.add
@@ -184,40 +232,61 @@ export class MapScene extends Phaser.Scene {
         strokeThickness: 3,
       })
       .setOrigin(0.5, 0);
+
+    // Generous invisible hit area: easy to click, even for small worlds.
     this.add
-      .circle(x, y, Math.max(22, r + 8), 0, 0)
+      .circle(x, y, Math.max(30, r + 16), 0, 0)
+      .setData('kind', 'system')
+      .setData('id', sys.id)
       .setInteractive({ useHandCursor: true })
       .on('pointerover', (p: Phaser.Input.Pointer) => {
         label.setColor('#ffffff');
+        this.spring(body, 1.15);
         this.hoverSystem(sys.id, p);
       })
       .on('pointermove', (p: Phaser.Input.Pointer) => this.hoverSystem(sys.id, p))
       .on('pointerout', () => {
         label.setColor(baseColor);
-        this.preview = null;
+        this.spring(body, 1);
+        if (!this.ptr.dragFleet) this.preview = null;
         hideTip();
-      })
-      .on('pointerup', () => !this.dragged && this.onSystemClick(sys.id));
+      });
+  }
+
+  /** Springy scale for hover feedback. */
+  private spring(target: Phaser.GameObjects.Container, scale: number) {
+    this.tweens.killTweensOf(target);
+    this.tweens.add({ targets: target, scale, duration: 260, ease: scale > 1 ? 'Back.easeOut' : 'Sine.easeOut' });
   }
 
   private addFleet(f: Fleet, fadeIn: boolean): FleetView {
     const p = this.slotOf(f);
-    const ships = this.add.container(0, 0).setRotation(f.owner === 'league' ? 0 : Math.PI);
-    const ring = this.add.circle(0, 0, 30).setStrokeStyle(2, 0x9fd1ff, 0.9).setVisible(false);
+    const ships = this.add.container(0, 0).setRotation(defaultFacing(f.owner));
+    const ring = this.add.image(0, 0, 'selring').setDisplaySize(70, 70).setTint(0x9fd1ff).setVisible(false);
+    this.tweens.add({ targets: ring, angle: -360, duration: 6000, repeat: -1 });
     const base = this.add.image(0, 0, 'glow').setDisplaySize(70, 46).setTint(OWNER_COLOR[f.owner]).setBlendMode(ADD).setAlpha(0.35);
     const label = this.add
       .text(0, 18, '', { fontFamily: 'Cinzel, Georgia, serif', fontSize: '12px', fontStyle: 'bold', color: OWNER_CSS[f.owner], stroke: '#05060a', strokeThickness: 3 })
       .setOrigin(0.5, 0);
-    const box = this.add.container(p.x, p.y, [base, ring, ships, label]).setSize(60, 46).setDepth(10).setAlpha(fadeIn ? 0 : 1);
+    const box = this.add.container(p.x, p.y, [base, ring, ships, label]).setSize(76, 60).setDepth(10).setAlpha(fadeIn ? 0 : 1);
     box
+      .setData('kind', 'fleet')
+      .setData('id', f.id)
       .setInteractive({ useHandCursor: true })
-      .on('pointerover', (ptr: Phaser.Input.Pointer) => this.hoverFleet(f.id, ptr))
+      .on('pointerover', (ptr: Phaser.Input.Pointer) => {
+        if (!v.flying) this.spring(ships, 1.15);
+        this.hoverFleet(f.id, ptr);
+      })
       .on('pointermove', (ptr: Phaser.Input.Pointer) => this.hoverFleet(f.id, ptr))
-      .on('pointerout', hideTip)
-      .on('pointerup', () => !this.dragged && this.onFleetClick(f.id));
+      .on('pointerout', () => {
+        this.spring(ships, 1);
+        hideTip();
+      });
     if (fadeIn) this.tweens.add({ targets: box, alpha: 1, duration: 500 });
-    this.tweens.add({ targets: ships, y: { from: -1.5, to: 1.5 }, duration: 1300 + Math.random() * 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const v = { box, ships, label, ring, owner: f.owner, sig: '' };
+    // Idle drift: a slow bob plus a gentle sway, so parked fleets feel alive.
+    this.tweens.add({ targets: ships, y: { from: -2, to: 2 }, duration: 1300 + Math.random() * 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: base, alpha: { from: 0.25, to: 0.45 }, duration: 1800, yoyo: true, repeat: -1 });
+    const v: FleetView = { box, ships, label, ring, owner: f.owner, sig: '', flying: false };
     this.fleets.set(f.id, v);
     return v;
   }
@@ -240,7 +309,7 @@ export class MapScene extends Phaser.Scene {
         const w = id === big ? 46 : 30;
         const engine = this.add.image(x - w / 2, y, 'glow').setDisplaySize(w * 0.6, w * 0.6).setBlendMode(ADD).setTint(f.owner === 'league' ? 0x5fc8ff : 0xff6a3a);
         this.tweens.add({ targets: engine, alpha: { from: 0.4, to: 1 }, duration: 90 + Math.random() * 80, yoyo: true, repeat: -1 });
-        v.ships.add([engine, this.add.image(x, y, `ship-${id}`).setDisplaySize(w, w / 2)]);
+        v.ships.add([engine, this.add.image(x, y, `ship-${id}`).setDisplaySize(w, w / 2).setName('hull')]);
       });
   }
 
@@ -287,8 +356,8 @@ export class MapScene extends Phaser.Scene {
       v.label.setText(`${unitCount(f.units)}`);
       v.ring.setVisible(f.id === selectedFleet);
       const p = this.slotOf(f);
-      if (!this.tweens.isTweening(v.box) && Phaser.Math.Distance.Between(v.box.x, v.box.y, p.x, p.y) > 1) {
-        this.tweens.add({ targets: v.box, x: p.x, y: p.y, duration: 300, ease: 'Sine.easeOut' });
+      if (!v.flying && !this.tweens.isTweening(v.box) && Phaser.Math.Distance.Between(v.box.x, v.box.y, p.x, p.y) > 1) {
+        this.tweens.add({ targets: v.box, x: p.x, y: p.y, duration: 450, ease: 'Back.easeOut' });
       }
     }
 
@@ -297,7 +366,7 @@ export class MapScene extends Phaser.Scene {
     if (store.focusSystem) {
       const s = pos.get(store.focusSystem);
       store.focusSystem = null;
-      if (s) this.cameras.main.pan(px(s.x), py(s.y), 400, 'Sine.easeInOut');
+      if (s) this.focusOn(px(s.x), py(s.y), Math.max(this.targetZoom, 1.25));
     }
   }
 
@@ -317,12 +386,14 @@ export class MapScene extends Phaser.Scene {
     const into = this.fleets.get(this.merging.get(id) ?? '');
     if (into) {
       // Merged, not destroyed: glide into the other fleet and fade.
-      this.tweens.add({ targets: v.box, x: into.box.x, y: into.box.y, alpha: 0, duration: 500, onComplete: () => v.box.destroy() });
+      this.tweens.add({ targets: v.box, x: into.box.x, y: into.box.y, alpha: 0, duration: 500, ease: 'Sine.easeIn', onComplete: () => v.box.destroy() });
+      this.time.delayedCall(450, () => into.box.active && this.spring(into.ships, 1.2));
+      this.time.delayedCall(750, () => into.box.active && this.spring(into.ships, 1));
       return;
     }
-    this.sparks.explode(24, v.box.x, v.box.y);
+    this.sparks.explode(30, v.box.x, v.box.y);
     sfx.boom();
-    this.tweens.add({ targets: v.box, alpha: 0, scale: 1.5, duration: 400, onComplete: () => v.box.destroy() });
+    this.tweens.add({ targets: v.box, alpha: 0, scale: 1.6, angle: Phaser.Math.Between(-30, 30), duration: 450, ease: 'Cubic.easeOut', onComplete: () => v.box.destroy() });
   }
 
   /** Gold rings on chapter objectives, red warnings on worlds under threat. */
@@ -425,31 +496,52 @@ export class MapScene extends Phaser.Scene {
     }
   }
 
+  /** Curved flight: accelerate, bank along a gentle arc, settle into the slot, turn back to face the front. */
   private flyTo(v: FleetView, t: { x: number; y: number }) {
     this.tweens.killTweensOf(v.box);
     v.box.setAlpha(1);
-    this.tweens.add({ targets: v.ships, rotation: Math.atan2(t.y - v.box.y, t.x - v.box.x), duration: 200 });
+    v.flying = true;
+    const s = { x: v.box.x, y: v.box.y };
+    const dist = Phaser.Math.Distance.Between(s.x, s.y, t.x, t.y);
+    const side = v.owner === 'league' ? 1 : -1;
+    // Control point: perpendicular offset from the midpoint gives the arc.
+    const c = { x: (s.x + t.x) / 2 - ((t.y - s.y) / (dist || 1)) * dist * 0.2 * side, y: (s.y + t.y) / 2 + ((t.x - s.x) / (dist || 1)) * dist * 0.2 * side };
     const trail = this.add
       .particles(0, 0, 'spark', {
         follow: v.box,
-        lifespan: 450,
+        lifespan: 500,
         speed: 0,
-        scale: { start: 0.45, end: 0 },
+        scale: { start: 0.5, end: 0 },
         alpha: { start: 0.8, end: 0 },
-        frequency: 20,
+        frequency: 18,
         tint: OWNER_COLOR[v.owner],
         blendMode: ADD,
       })
       .setDepth(9);
-    this.tweens.add({
-      targets: v.box,
-      x: t.x,
-      y: t.y,
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
       duration: MOVE_MS,
-      ease: 'Cubic.easeInOut',
+      ease: 'Sine.easeInOut',
+      onUpdate: (tw) => {
+        if (!v.box.active) return;
+        const k = tw.getValue() ?? 0;
+        const u = 1 - k;
+        v.box.setPosition(u * u * s.x + 2 * u * k * c.x + k * k * t.x, u * u * s.y + 2 * u * k * c.y + k * k * t.y);
+        // Tangent of the curve = heading; squash mid-flight reads as banking.
+        const dx = 2 * u * (c.x - s.x) + 2 * k * (t.x - c.x);
+        const dy = 2 * u * (c.y - s.y) + 2 * k * (t.y - c.y);
+        if (dx || dy) v.ships.rotation = Math.atan2(dy, dx);
+        v.ships.scaleY = 1 - 0.22 * Math.sin(Math.PI * k);
+      },
       onComplete: () => {
+        v.flying = false;
         trail.stop();
-        this.time.delayedCall(500, () => trail.destroy());
+        this.time.delayedCall(600, () => trail.destroy());
+        if (!v.box.active) return;
+        v.ships.scaleY = 1;
+        const back = v.ships.rotation + Phaser.Math.Angle.Wrap(defaultFacing(v.owner) - v.ships.rotation);
+        this.tweens.add({ targets: v.ships, rotation: back, duration: 600, ease: 'Sine.easeInOut' });
       },
     });
   }
@@ -461,6 +553,7 @@ export class MapScene extends Phaser.Scene {
     const r = radiusOf(sys) + 26;
     this.cameras.main.shake(250, 0.004);
     this.floatText(x, y - r - 10, 'BATTLE', '#ffd27a');
+    const involved = [...this.fleets.values()].filter((v) => Phaser.Math.Distance.Between(v.box.x, v.box.y, x, y) < r + 60);
     for (let i = 0; i < 18; i++) {
       this.time.delayedCall(i * 50, () => {
         const a1 = Math.random() * Math.PI * 2;
@@ -471,6 +564,7 @@ export class MapScene extends Phaser.Scene {
         this.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
         this.sparks.explode(6, x2, y2);
         if (i % 3 === 0) sfx.laser();
+        if (i % 4 === 0) involved.forEach((v) => this.hitFlash(v));
       });
     }
     this.time.delayedCall(900, () => {
@@ -481,12 +575,23 @@ export class MapScene extends Phaser.Scene {
     });
   }
 
+  /** White flash on hulls plus a small recoil: makes hits feel physical. */
+  private hitFlash(v: FleetView) {
+    if (!v.box.active) return;
+    const hulls = v.ships.list.filter((o): o is Phaser.GameObjects.Image => o.name === 'hull');
+    hulls.forEach((h) => h.setTintFill(0xffffff));
+    this.time.delayedCall(70, () => hulls.forEach((h) => h.active && h.clearTint()));
+    this.tweens.add({ targets: v.ships, x: { from: 0, to: Phaser.Math.Between(-5, 5) }, duration: 50, yoyo: true, ease: 'Sine.easeOut' });
+  }
+
   private captureFx(systemId: string) {
     const sys = store.game.systems.find((s) => s.id === systemId)!;
     const x = px(sys.x);
     const y = py(sys.y);
     const wave = this.add.image(x, y, 'ring').setTint(OWNER_COLOR[sys.owner]).setScale(0.15).setDepth(18).setBlendMode(ADD);
     this.tweens.add({ targets: wave, scale: 1.4, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => wave.destroy() });
+    const body = this.bodies.get(systemId);
+    if (body) this.tweens.add({ targets: body, scale: { from: 1.3, to: 1 }, duration: 700, ease: 'Elastic.easeOut' });
     this.floatText(x, y - radiusOf(sys) - 14, sys.owner === PLAYER ? 'LIBERATED' : 'ASSIMILATED', OWNER_CSS[sys.owner]);
     if (sys.owner === PLAYER) {
       sfx.capture();
@@ -502,63 +607,183 @@ export class MapScene extends Phaser.Scene {
     const t = this.add
       .text(x, y, text, { fontFamily: 'Cinzel, Georgia, serif', fontSize: '14px', fontStyle: 'bold', color, stroke: '#05060a', strokeThickness: 4 })
       .setOrigin(0.5)
-      .setDepth(21);
+      .setDepth(21)
+      .setScale(0.6);
+    this.tweens.add({ targets: t, scale: 1, duration: 300, ease: 'Back.easeOut' });
     this.tweens.add({ targets: t, y: y - 26, alpha: { from: 1, to: 0 }, duration: 1400, ease: 'Sine.easeOut', onComplete: () => t.destroy() });
+  }
+
+  private ripple(x: number, y: number, color = 0xffffff) {
+    const r = this.add.image(x, y, 'ring').setTint(color).setScale(0.08).setDepth(22).setBlendMode(ADD);
+    this.tweens.add({ targets: r, scale: 0.45, alpha: 0, duration: 350, ease: 'Cubic.easeOut', onComplete: () => r.destroy() });
+  }
+
+  /** A bright pulse runs along a fleet's new route: "order received". */
+  private routePulse(fleetId: string) {
+    const f = store.game.fleets.find((x) => x.id === fleetId);
+    if (!f?.path.length) return;
+    const pts = [f.systemId, ...f.path].map((id) => store.game.systems.find((s) => s.id === id)!).map((s) => ({ x: px(s.x), y: py(s.y) }));
+    const dot = this.add.image(pts[0].x, pts[0].y, 'glow').setDisplaySize(26, 26).setTint(0xbfe6ff).setBlendMode(ADD).setDepth(12);
+    this.tweens.addCounter({
+      from: 0,
+      to: pts.length - 1,
+      duration: 260 * (pts.length - 1),
+      ease: 'Sine.easeInOut',
+      onUpdate: (tw) => {
+        const k = tw.getValue() ?? 0;
+        const i = Math.min(Math.floor(k), pts.length - 2);
+        const f2 = k - i;
+        dot.setPosition(pts[i].x + (pts[i + 1].x - pts[i].x) * f2, pts[i].y + (pts[i + 1].y - pts[i].y) * f2);
+      },
+      onComplete: () => {
+        this.ripple(dot.x, dot.y, 0x9fd1ff);
+        dot.destroy();
+      },
+    });
+    const v = this.fleets.get(fleetId);
+    if (v) {
+      this.spring(v.ships, 1.25);
+      this.time.delayedCall(220, () => v.box.active && this.spring(v.ships, 1));
+    }
   }
 
   // ---------- input ----------
 
-  private setupCamera() {
+  private setupInput() {
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, W, H);
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.downAt = { x: p.x, y: p.y };
-      this.dragged = false;
+    // Bounds wider than the map: you can always pan a bit, even at the default zoom.
+    cam.setBounds(-260, -220, W + 520, H + 440);
+    cam.centerOn(W / 2, H / 2);
+    this.input.mouse?.disableContextMenu();
+
+    const hitOf = (over: Phaser.GameObjects.GameObject[]) => ({ kind: over[0]?.getData('kind') as string | undefined, id: over[0]?.getData('id') as string | undefined });
+
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      this.vel = { x: 0, y: 0 };
+      this.focusTarget = null;
+      Object.assign(this.ptr, { downX: p.x, downY: p.y, dragging: false, snap: null });
+      const { kind, id } = hitOf(over);
+      const own = kind === 'fleet' && store.game.fleets.find((f) => f.id === id)?.owner === PLAYER;
+      this.ptr.dragFleet = p.leftButtonDown() && own && !busy ? id! : null;
     });
+
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.isDown) return;
-      if (Phaser.Math.Distance.Between(p.x, p.y, this.downAt.x, this.downAt.y) > 6) this.dragged = true;
-      if (!this.dragged) return;
-      cam.scrollX -= (p.x - p.prevPosition.x) / cam.zoom;
-      cam.scrollY -= (p.y - p.prevPosition.y) / cam.zoom;
+      if (!this.ptr.dragging && Phaser.Math.Distance.Between(p.x, p.y, this.ptr.downX, this.ptr.downY) > 6) {
+        this.ptr.dragging = true;
+        hideTip();
+        if (this.ptr.dragFleet) {
+          const f = store.game.fleets.find((x) => x.id === this.ptr.dragFleet)!;
+          if (store.selectedFleet !== f.id) select(f.systemId, f.id);
+        }
+      }
+      if (!this.ptr.dragging) return;
+      if (this.ptr.dragFleet) this.updateOrderDrag(p);
+      else {
+        const dx = (p.x - p.prevPosition.x) / cam.zoom;
+        const dy = (p.y - p.prevPosition.y) / cam.zoom;
+        cam.scrollX -= dx;
+        cam.scrollY -= dy;
+        this.vel = { x: -dx, y: -dy }; // released into momentum on pointerup
+      }
     });
+
+    this.input.on('pointerup', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      const { kind, id } = hitOf(over);
+      const wp = cam.getWorldPoint(p.x, p.y);
+      if (p.rightButtonReleased()) this.onRightClick(kind, id, wp);
+      else if (this.ptr.dragFleet && this.ptr.dragging) this.finishOrderDrag();
+      else if (!this.ptr.dragging) {
+        this.vel = { x: 0, y: 0 };
+        const now = this.time.now;
+        const double = kind && id === this.ptr.lastClickId && now - this.ptr.lastClickAt < 350;
+        this.ptr.lastClickAt = now;
+        this.ptr.lastClickId = id ?? '';
+        if (kind) this.ripple(wp.x, wp.y);
+        if (kind === 'system' && double) {
+          const s = store.game.systems.find((x) => x.id === id)!;
+          this.focusOn(px(s.x), py(s.y), Math.max(this.targetZoom, 1.8));
+        } else if (kind === 'system') this.onSystemClick(id!);
+        else if (kind === 'fleet') this.onFleetClick(id!);
+        else select(null);
+      }
+      Object.assign(this.ptr, { dragFleet: null, dragging: false, snap: null });
+      this.dragPoint = null;
+      if (!over.length) this.preview = null;
+    });
+
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      const z = Phaser.Math.Clamp(cam.zoom * (dy > 0 ? 0.88 : 1.14), 1, 3);
-      // Keep the world point under the cursor fixed while zooming.
-      const wx = cam.scrollX + W / 2 + (p.x - W / 2) / cam.zoom;
-      const wy = cam.scrollY + H / 2 + (p.y - H / 2) / cam.zoom;
-      cam.setZoom(z);
-      cam.setScroll(wx - W / 2 - (p.x - W / 2) / z, wy - H / 2 - (p.y - H / 2) / z);
+      this.targetZoom = Phaser.Math.Clamp(this.targetZoom * (dy > 0 ? 0.85 : 1.18), MIN_ZOOM, MAX_ZOOM);
+      this.anchor = { x: p.x, y: p.y };
+      this.focusTarget = null;
     });
+
     // Leaving the canvas fires no pointerout on objects, so clear hover state here.
     this.input.on('gameout', () => {
-      this.preview = null;
+      if (!this.ptr.dragFleet) this.preview = null;
       hideTip();
     });
-    this.input.on('pointerup', (_p: Phaser.Input.Pointer, over: unknown[]) => {
-      if (!over.length && !this.dragged) select(null);
-    });
   }
 
-  private onSystemClick(systemId: string) {
-    const fleet = store.game.fleets.find((f) => f.id === store.selectedFleet);
-    if (fleet && systemId !== fleet.systemId) command({ type: 'move', fleetId: fleet.id, to: systemId });
-    else {
-      sfx.click();
-      select(systemId);
+  /** While dragging a fleet: snap to the nearest world, preview the route and the odds. */
+  private updateOrderDrag(p: Phaser.Input.Pointer) {
+    const f = store.game.fleets.find((x) => x.id === this.ptr.dragFleet);
+    if (!f) return;
+    const wp = this.cameras.main.getWorldPoint(p.x, p.y);
+    this.dragPoint = { x: wp.x, y: wp.y };
+    let best: StarSystem | null = null;
+    let bestD = Infinity;
+    for (const s of store.game.systems) {
+      const d = Phaser.Math.Distance.Between(wp.x, wp.y, px(s.x), py(s.y));
+      if (d < Math.max(42, radiusOf(s) + 26) && d < bestD) [best, bestD] = [s, d];
     }
+    this.ptr.snap = best && best.id !== f.systemId ? best.id : null;
+    this.preview = this.ptr.snap ? findPath(store.game, f.systemId, this.ptr.snap) : null;
+    if (this.ptr.snap && this.preview) {
+      const odds = cachedOdds(store.game, f, this.ptr.snap);
+      const turns = this.preview.length;
+      this.tip(
+        `<b>${best!.name}</b><br>${turns} turn${turns > 1 ? 's' : ''} · ${odds === null ? 'no enemies' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`}<br><i>Release to send</i>`,
+        p,
+      );
+    } else hideTip();
   }
 
+  private finishOrderDrag() {
+    const fleetId = this.ptr.dragFleet;
+    hideTip();
+    if (!fleetId || !this.ptr.snap) return;
+    command({ type: 'move', fleetId, to: this.ptr.snap });
+    this.routePulse(fleetId);
+  }
+
+  private onRightClick(kind: string | undefined, id: string | undefined, wp: Phaser.Math.Vector2) {
+    const f = store.game.fleets.find((x) => x.id === store.selectedFleet);
+    const target = kind === 'system' ? id : kind === 'fleet' ? store.game.fleets.find((x) => x.id === id)?.systemId : undefined;
+    if (f && target && target !== f.systemId) {
+      this.ripple(wp.x, wp.y, 0x9fd1ff);
+      command({ type: 'move', fleetId: f.id, to: target });
+      this.routePulse(f.id);
+    } else if (kind === 'system') select(id!);
+  }
+
+  /** Left-click on a world only inspects it (action card); it never sends a fleet. The selected fleet stays armed. */
+  private onSystemClick(systemId: string) {
+    sfx.click();
+    select(systemId, store.selectedFleet);
+  }
+
+  /** Left-click on your fleet selects it (again = deselect); on an enemy fleet, inspects its world. */
   private onFleetClick(fleetId: string) {
     const f = store.game.fleets.find((x) => x.id === fleetId);
     if (!f) return;
     sfx.click();
-    if (f.owner === PLAYER && store.selectedFleet !== f.id) select(f.systemId, f.id);
-    else if (store.selectedFleet && f.owner !== PLAYER) this.onSystemClick(f.systemId); // attack the enemy fleet's system
-    else select(f.systemId);
+    if (f.owner !== PLAYER) select(f.systemId, store.selectedFleet);
+    else select(f.systemId, store.selectedFleet === f.id ? null : f.id);
   }
 
   private hoverSystem(systemId: string, p: Phaser.Input.Pointer) {
+    if (this.ptr.dragFleet) return; // the order drag owns the preview and tooltip
     const { game, selectedFleet } = store;
     const sys = game.systems.find((s) => s.id === systemId)!;
     const fleet = game.fleets.find((f) => f.id === selectedFleet);
@@ -567,27 +792,28 @@ export class MapScene extends Phaser.Scene {
     const lines = [
       `<b>${sys.name}</b>`,
       `<span style="color:${OWNER_CSS[sys.owner]}">${FACTION_NAMES[sys.owner]}</span>`,
-      `Industry ${sys.industry} · Defense ${sys.defense}${sys.shipyard ? ' · Shipyard' : ''}`,
+      `Industry ${sys.industry} · Defense ${sys.defense}/${sys.maxDefense}${sys.shipyard ? ' · Shipyard' : ''}`,
     ];
     const l = strength('league');
     const m = strength('machines');
     if (l || m) lines.push(`Ships: <span style="color:${OWNER_CSS.league}">${l}</span> vs <span style="color:${OWNER_CSS.machines}">${m}</span>`);
     if (this.preview && fleet) {
       const odds = cachedOdds(game, fleet, systemId);
-      const oddsText = odds === null ? 'no enemies there' : `<b style="color:${odds >= 0.7 ? '#8fe39a' : odds >= 0.4 ? '#ffd27a' : '#ff8a80'}">${Math.round(odds * 100)}% win chance</b>`;
-      lines.push(`<i>Click to send fleet: ${this.preview.length} turn${this.preview.length > 1 ? 's' : ''}</i> · ${oddsText}`);
+      const oddsText = odds === null ? 'no enemies there' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`;
+      lines.push(`<i>Right-click to send: ${this.preview.length} turn${this.preview.length > 1 ? 's' : ''}</i> · ${oddsText}`);
     }
     this.tip(lines.join('<br>'), p);
   }
 
   private hoverFleet(fleetId: string, p: Phaser.Input.Pointer) {
+    if (this.ptr.dragging) return;
     const f = store.game.fleets.find((x) => x.id === fleetId);
     if (!f) return;
     const units = entries(f.units)
       .filter(([, n]) => n > 0)
       .map(([id, n]: [UnitId, number]) => `${n}× ${UNITS[id].name}`)
       .join('<br>');
-    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${f.path.length} turn(s)` : 'Idle. Click to command.') : 'Enemy fleet';
+    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${f.path.length} turn(s)` : '<b>Drag onto a world to send it.</b> Click to select, then right-click a world.') : 'Enemy fleet';
     this.tip(`<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`, p);
   }
 
@@ -598,13 +824,15 @@ export class MapScene extends Phaser.Scene {
 
   // ---------- per frame ----------
 
-  update(time: number) {
+  update(time: number, delta: number) {
+    this.updateCamera(delta);
+
     for (const o of this.orbiters) {
       const a = o.phase + time * 0.0007;
       o.img.setPosition(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r * 0.4);
     }
 
-    // Marching-ants routes: planned paths (blue), hover preview (white).
+    // Marching-ants routes: planned paths (blue), enemy attacks (red), preview (white).
     const pos = new Map(store.game.systems.map((s) => [s.id, s]));
     const offset = (time * 0.04) % 14;
     this.paths.clear();
@@ -624,8 +852,78 @@ export class MapScene extends Phaser.Scene {
       if (f.owner === PLAYER) drawRoute(f.systemId, f.path, 0x9fd1ff, f.id === store.selectedFleet ? 2.5 : 1.5);
       else drawRoute(f.systemId, f.path, 0xff4a3a, 2.5); // telegraphed machine attack
     }
-    const sel = store.game.fleets.find((f) => f.id === store.selectedFleet);
+    const sel = store.game.fleets.find((f) => f.id === (this.ptr.dragFleet ?? store.selectedFleet));
     if (sel && this.preview?.length) drawRoute(sel.systemId, this.preview, 0xffffff, 2);
+
+    // Order drag: an elastic tether from the fleet to the cursor (or the snapped world).
+    const dragView = this.ptr.dragFleet ? this.fleets.get(this.ptr.dragFleet) : null;
+    if (dragView && this.dragPoint) {
+      const snap = this.ptr.snap ? pos.get(this.ptr.snap) : null;
+      const end = snap ? { x: px(snap.x), y: py(snap.y) } : this.dragPoint;
+      const f = store.game.fleets.find((x) => x.id === this.ptr.dragFleet)!;
+      const odds = snap ? cachedOdds(store.game, f, snap.id) : null;
+      const color = !snap ? 0xbfd9ff : odds === null ? 0x9fd1ff : odds >= 0.7 ? 0x8fe39a : odds >= 0.4 ? 0xffd27a : 0xff8a80;
+      this.paths.lineStyle(3, color, 0.9).lineBetween(dragView.box.x, dragView.box.y, end.x, end.y);
+      this.paths.fillStyle(color, 0.9).fillCircle(end.x, end.y, snap ? 7 + Math.sin(time / 120) * 2 : 4);
+    }
+
+    this.placeCard();
+  }
+
+  private updateCamera(delta: number) {
+    const cam = this.cameras.main;
+    const step = delta / 16.7;
+    if (Math.abs(cam.zoom - this.targetZoom) > 0.0005) {
+      // Smooth zoom that keeps the anchor point (cursor or screen center) fixed.
+      const a = this.focusTarget ? { x: W / 2, y: H / 2 } : this.anchor;
+      const z = cam.zoom + (this.targetZoom - cam.zoom) * Math.min(1, 0.18 * step);
+      const wx = cam.scrollX + W / 2 + (a.x - W / 2) / cam.zoom;
+      const wy = cam.scrollY + H / 2 + (a.y - H / 2) / cam.zoom;
+      cam.setZoom(z);
+      cam.setScroll(wx - W / 2 - (a.x - W / 2) / z, wy - H / 2 - (a.y - H / 2) / z);
+    }
+    if (this.focusTarget) {
+      const k = Math.min(1, 0.12 * step);
+      cam.scrollX += (this.focusTarget.x - W / 2 - cam.scrollX) * k;
+      cam.scrollY += (this.focusTarget.y - H / 2 - cam.scrollY) * k;
+      if (this.time.now > this.focusTarget.until) this.focusTarget = null; // bounds may stop us short
+    } else if (!this.input.activePointer.isDown && (Math.abs(this.vel.x) > 0.02 || Math.abs(this.vel.y) > 0.02)) {
+      // Momentum after a pan, with friction.
+      cam.scrollX += this.vel.x * step;
+      cam.scrollY += this.vel.y * step;
+      const friction = Math.pow(0.9, step);
+      this.vel = { x: this.vel.x * friction, y: this.vel.y * friction };
+    }
+  }
+
+  /** Keeps the floating action card next to the selected world on screen. */
+  private placeCard() {
+    const sys = store.game.systems.find((s) => s.id === store.selectedSystem);
+    const mapEl = this.game.canvas.parentElement;
+    if (!sys || !mapEl) return placeAction(null);
+    const cam = this.cameras.main;
+    const c = this.game.canvas.getBoundingClientRect();
+    const m = mapEl.getBoundingClientRect();
+    const sx = (px(sys.x) - cam.scrollX - W / 2) * cam.zoom + W / 2;
+    const sy = (py(sys.y) - cam.scrollY - H / 2) * cam.zoom + H / 2;
+    const scale = c.width / W;
+    const toCss = (wx: number, wy: number) => ({
+      x: c.left - m.left + ((wx - cam.scrollX - W / 2) * cam.zoom + W / 2) * scale,
+      y: c.top - m.top + ((wy - cam.scrollY - H / 2) * cam.zoom + H / 2) * scale,
+    });
+    const avoid = [
+      ...store.game.systems.filter((s) => s.id !== sys.id).map((s) => toCss(px(s.x), py(s.y))),
+      ...[...this.fleets.values()].map((v) => toCss(v.box.x, v.box.y)),
+    ];
+    placeAction({
+      avoid,
+      x: c.left - m.left + sx * scale,
+      y: c.top - m.top + sy * scale,
+      r: (radiusOf(sys) + 14) * cam.zoom * scale,
+      mapW: m.width,
+      mapH: m.height,
+      hidden: busy || this.ptr.dragging,
+    });
   }
 
   private dash(x1: number, y1: number, x2: number, y2: number, offset: number) {
