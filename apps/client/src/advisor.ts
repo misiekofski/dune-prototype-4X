@@ -1,0 +1,110 @@
+// The hero-advisor: reads the game state and says, in one sentence, what to do next.
+import { CHAPTERS, UNITS, type Objective } from '@jihad/content';
+import { battleOdds, findPath, objectiveDone, unitCount, type Fleet, type GameState } from '@jihad/sim';
+import { PLAYER } from './store';
+
+export interface Advice {
+  text: string;
+  endTurn?: boolean; // nothing urgent left: pulse the End turn button
+}
+
+export interface Threat {
+  fleetId: string;
+  target: string;
+  turns: number;
+  size: number;
+}
+
+const nameOf = (g: GameState, id: string) => g.systems.find((s) => s.id === id)?.name ?? id;
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+const turnsText = (n: number) => `${n} turn${n === 1 ? '' : 's'}`;
+const leagueShipsAt = (g: GameState, id: string) =>
+  g.fleets.filter((f) => f.owner === PLAYER && f.systemId === id).reduce((a, f) => a + unitCount(f.units), 0);
+
+/** Machine fleets on their way to a League world. */
+export function threats(g: GameState): Threat[] {
+  return g.fleets
+    .filter((f) => f.owner === 'machines' && f.path.length)
+    .map((f) => ({ fleetId: f.id, target: f.path.at(-1)!, turns: f.path.length, size: unitCount(f.units) }))
+    .filter((t) => g.systems.find((s) => s.id === t.target)?.owner === PLAYER)
+    .sort((a, b) => a.turns - b.turns);
+}
+
+export function objectiveLine(g: GameState, o: Objective): { text: string; done: boolean } {
+  const done = objectiveDone(g, o);
+  if (o.kind === 'capture') return { text: `Capture ${nameOf(g, o.system)}`, done };
+  if (o.kind === 'hold') return { text: `Hold ${o.systems.map((id) => nameOf(g, id)).join(' and ')} for ${o.turns} turns (${g.progress.held}/${o.turns})`, done };
+  return { text: `Build ${o.count} ships (${Math.min(g.progress.built, o.count)}/${o.count})`, done };
+}
+
+const oddsCache = new Map<string, number | null>();
+/** Cached per turn: the panel re-renders on every click. */
+export function cachedOdds(g: GameState, f: Fleet, target: string): number | null {
+  const key = `${g.seed}|${g.turn}|${f.id}|${JSON.stringify(f.units)}|${target}`;
+  if (!oddsCache.has(key)) {
+    if (oddsCache.size > 500) oddsCache.clear();
+    oddsCache.set(key, battleOdds(g, PLAYER, f.units, target));
+  }
+  return oddsCache.get(key)!;
+}
+
+export function advise(g: GameState, selectedFleet: string | null): Advice {
+  if (g.winner) return { text: g.winner === PLAYER ? 'We have won. Humanity is free.' : 'All is lost.' };
+  const ch = CHAPTERS[g.chapter];
+  const idle = g.fleets.filter((f) => f.owner === PLAYER && !f.path.length);
+  const yards = g.systems.filter((s) => s.owner === PLAYER && s.shipyard).map((s) => s.name);
+
+  // 1. Danger first: an attack we are not ready for.
+  for (const t of threats(g)) {
+    const here = leagueShipsAt(g, t.target);
+    const coming = g.fleets.some((f) => f.owner === PLAYER && f.path.at(-1) === t.target);
+    if (t.turns <= 2 && here < t.size && !coming) {
+      return {
+        text: `Warning: ${t.size} machine ships will hit ${nameOf(g, t.target)} in ${turnsText(t.turns)}. ${here ? `Only ${here} of our ships are there.` : 'It is undefended!'} Send a fleet there, or accept the loss and strike elsewhere.`,
+      };
+    }
+  }
+
+  if (!ch) return { text: 'Finish the war: capture Corrin.' };
+  const pending = ch.objectives.filter((o) => !objectiveDone(g, o));
+
+  // 2. The current objective.
+  for (const o of pending) {
+    if (o.kind === 'capture') {
+      const target = nameOf(g, o.system);
+      const enRoute = g.fleets.find((f) => f.owner === PLAYER && f.path.at(-1) === o.system);
+      if (enRoute) return { text: `Our fleet is on its way to ${target}, arriving in ${turnsText(enRoute.path.length)}. Press End turn.`, endTurn: true };
+
+      const options = idle
+        .map((f) => ({ f, odds: cachedOdds(g, f, o.system) ?? 1, path: findPath(g, f.systemId, o.system) }))
+        .filter((x) => x.path)
+        .sort((a, b) => b.odds - a.odds || a.path!.length - b.path!.length);
+      const best = options[0];
+      if (g.chapter === 0) {
+        if (!selectedFleet) return { text: `Click your ships near Salusa Secundus to select a fleet (or press N).` };
+        return { text: `Now click ${target} on the map to send the fleet there. Win chance: ${pct(best?.odds ?? 0)}. Then press End turn.` };
+      }
+      if (best && best.odds >= 0.6) {
+        return { text: `Send the fleet at ${nameOf(g, best.f.systemId)} to ${target}: ${turnsText(best.path!.length)}, ${pct(best.odds)} win chance.` };
+      }
+      return {
+        text: `${target} is too strong for any single fleet (best chance ${pct(best?.odds ?? 0)}). Build ships at ${yards.join(' or ') || 'a shipyard'} and gather fleets in one system: idle fleets there merge into one.`,
+      };
+    }
+    if (o.kind === 'build') {
+      if (g.production.league >= UNITS.frigate.cost && yards.length) {
+        return { text: `Click a shipyard world (${yards.join(', ')}) and build ships. You have ${g.production.league} production.` };
+      }
+    }
+    if (o.kind === 'hold') {
+      const weak = o.systems.find((id) => leagueShipsAt(g, id) === 0);
+      if (weak) return { text: `Station a fleet at ${nameOf(g, weak)}. We must hold it for ${o.turns} turns while the machines raid.` };
+      return { text: `Both worlds are guarded. Press End turn and watch for red routes: they show where the machines will strike.`, endTurn: true };
+    }
+  }
+
+  // 3. Nothing urgent.
+  if (g.production.league >= UNITS.ballista.cost && yards.length) return { text: `We have ${g.production.league} production. Build ships at ${yards[0]} before the next fight.` };
+  if (idle.length && !selectedFleet) return { text: `${idle.length} fleet(s) have no orders. Press N to cycle through them, or End turn to wait.`, endTurn: true };
+  return { text: 'All orders given. Press End turn.', endTurn: true };
+}

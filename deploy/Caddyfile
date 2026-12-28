@@ -1,0 +1,11 @@
+# Replace the domain and the hash before first start.
+# Hash: docker run --rm caddy:2-alpine caddy hash-password --plaintext 'your-password'
+# Basic auth stays on: this is a private fan project using Dune IP.
+jihad.example.com {
+	basic_auth {
+		player REPLACE_WITH_BCRYPT_HASH
+	}
+	root * /srv
+	file_server
+	encode gzip zstd
+}

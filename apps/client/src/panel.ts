@@ -1,0 +1,171 @@
+import { CHAPTERS, FACTION_NAMES, UNITS, UNIT_BLURBS, type UnitId } from '@jihad/content';
+import { entries, type Fleet, type StarSystem } from '@jihad/sim';
+import { advise, objectiveLine, threats } from './advisor';
+import { shipUrl, type ShipId } from './art';
+import { isMuted, sfx, toggleMute } from './sfx';
+import { newCampaign } from './intro';
+import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, store } from './store';
+
+const panel = document.getElementById('panel')!;
+const systemName = (id: string) => store.game.systems.find((s) => s.id === id)?.name ?? id;
+const BUILDABLE = (Object.keys(UNITS) as UnitId[]).filter((id) => UNITS[id].faction === PLAYER) as ShipId[];
+
+const icon = (e: string) =>
+  e.startsWith('Chapter') ? '★' : e.startsWith('Battle') ? '⚔' : e.includes('captured') ? '⚑' : e.includes('completed') ? '⚙' : '•';
+
+// All interpolated text comes from our own content files, not from user input.
+export function renderPanel() {
+  const { game, report, selectedSystem, message } = store;
+  const sys = game.systems.find((s) => s.id === selectedSystem);
+  const idle = idleFleets().length;
+  const owned = game.systems.filter((s) => s.owner === PLAYER).length;
+  const income = game.systems.filter((s) => s.owner === PLAYER).reduce((a, s) => a + s.industry, 0);
+  const h = hero();
+  const ch = CHAPTERS[game.chapter];
+  const advice = advise(game, store.selectedFleet);
+  const danger = threats(game);
+  panel.innerHTML = `
+    <header>
+      <div class="title"><h1>The Jihad Begins</h1><button data-act="mute" class="icon" aria-label="Toggle sound">${isMuted() ? '🔇' : '🔊'}</button></div>
+      ${
+        ch
+          ? `<div class="chapter-card">
+        <div class="dim small">CHAPTER ${game.chapter + 1} OF ${CHAPTERS.length}</div>
+        <b>${ch.title}</b>
+        <ul class="objectives">${ch.objectives
+          .map((o) => objectiveLine(game, o))
+          .map((o) => `<li class="${o.done ? 'done' : ''}">${o.done ? '✔' : '☐'} ${o.text}</li>`)
+          .join('')}</ul>
+        <div class="dim small">Reward: ${ch.rewardText}</div>
+      </div>`
+          : ''
+      }
+      <div class="advisor" style="--hero:${h.color}">
+        <span class="crest small-crest">${h.sigil}</span>
+        <span><b>${h.name.split(' ')[0]}:</b> ${advice.text}</span>
+      </div>
+      ${
+        danger.length
+          ? `<div class="threats">${danger
+              .map((t) => `<div>⚠ <b>${t.size}</b> machine ships → <b>${systemName(t.target)}</b> in ${t.turns} turn${t.turns > 1 ? 's' : ''}</div>`)
+              .join('')}</div>`
+          : ''
+      }
+      <div class="stats">
+        <div><span class="dim">Turn</span><b>${game.turn}</b></div>
+        <div><span class="dim">Production</span><b>${game.production.league}</b><span class="dim small">+${income}/turn</span></div>
+        <div><span class="dim">Worlds</span><b>${owned}</b><span class="dim small">of ${game.systems.length}</span></div>
+      </div>
+      <div class="row">
+        <button data-act="end" class="primary ${advice.endTurn && !busy ? 'pulse' : ''}" ${game.winner || busy ? 'disabled' : ''}>${busy ? 'Resolving…' : 'End turn <kbd>Space</kbd>'}</button>
+        <button data-act="idle" ${idle ? '' : 'disabled'}>Next idle fleet (${idle}) <kbd>N</kbd></button>
+      </div>
+    </header>
+    ${game.winner ? `<p class="banner">${game.winner === PLAYER ? 'Victory. Omnius has fallen on Corrin.' : 'Defeat. Salusa Secundus has fallen.'}</p>` : ''}
+    ${message ? `<p class="msg">${message}</p>` : ''}
+    ${sys ? systemHtml(sys) : '<p class="hint">Click a world or a fleet on the map to see details.</p>'}
+    ${
+      report?.events.length
+        ? `<section><h2>Turn ${report.turn} report</h2><ul class="log">${report.events.map((e) => `<li><span>${icon(e)}</span>${e}</li>`).join('')}</ul></section>`
+        : ''
+    }
+    ${helpHtml()}
+    <footer><button data-act="new" class="secondary">New game</button></footer>`;
+}
+
+function helpHtml() {
+  return `<details class="help" ${(helpOpen ?? store.game.turn <= 2) ? 'open' : ''}>
+    <summary>How to play</summary>
+    <h3>Goal</h3>
+    <p>Complete each chapter's objectives (top of this panel). The last chapter is capturing <b class="machines">Corrin</b>. You lose if <b class="league">Salusa Secundus</b> falls.</p>
+    <h3>A turn</h3>
+    <ul>
+      <li>Select a fleet (click its ships, or <kbd>N</kbd>), then click a world to send it. Fleets move <b>one lane per turn</b>.</li>
+      <li>Build ships at <b>shipyard</b> worlds (orbiting station). They appear next turn.</li>
+      <li>Press <b>End turn</b> (<kbd>Space</kbd>). Everything moves and fights at once.</li>
+    </ul>
+    <h3>Combat</h3>
+    <ul>
+      <li>Fleets fight when they meet enemies or reach a defended world. Up to 3 rounds per turn; it continues next turn if both sides survive.</li>
+      <li>A world's <b>defense</b> (garrison) must be destroyed before you can capture it.</li>
+      <li>League ships have <b>Holtzman shields</b>: machine weapons do 40% less damage to them.</li>
+      <li>With a fleet selected, hover a world to see your <b>win chance</b>.</li>
+    </ul>
+    <h3>Reading the map</h3>
+    <ul>
+      <li><b class="machines">Red dashed routes</b> show where machine fleets will strike, one turn ahead.</li>
+      <li><b style="color:var(--accent)">Gold rings</b> mark chapter objectives.</li>
+      <li>Each world adds its industry to your production every turn.</li>
+    </ul>
+    <h3>Tips</h3>
+    <ul>
+      <li>Concentrate: idle fleets in the same world merge into one stronger fleet.</li>
+      <li>Ballistas are expensive but survive far longer than frigates.</li>
+      <li>Keep a fleet at Salusa Secundus once the machines start raiding (chapter 3).</li>
+    </ul>
+    <p class="dim small">Drag to pan, scroll to zoom. <kbd>Esc</kbd> deselects.</p>
+  </details>`;
+}
+
+function fleetHtml(f: Fleet) {
+  const mine = f.owner === PLAYER;
+  const sel = f.id === store.selectedFleet;
+  const ships = entries(f.units)
+    .filter(([, n]) => n > 0)
+    .map(([id, n]) => `<span class="unit"><img src="${shipUrl(id as ShipId)}" alt="">${n}× ${UNITS[id].name}</span>`)
+    .join('');
+  const status = f.path.length ? `→ ${systemName(f.path.at(-1)!)} · ${f.path.length} turn${f.path.length > 1 ? 's' : ''}` : mine ? 'Awaiting orders' : '';
+  return `<div class="fleet ${f.owner} ${sel ? 'sel' : ''}" ${mine ? `data-act="fleet" data-id="${f.id}" role="button" tabindex="0"` : ''}>
+    <div class="units">${ships}</div>
+    <div class="dim small">${status}${mine && !sel ? ' · click to select' : ''}${sel ? ' · <b>selected</b>, click a world on the map' : ''}</div>
+  </div>`;
+}
+
+function systemHtml(sys: StarSystem) {
+  const { game } = store;
+  const fleets = game.fleets.filter((f) => f.systemId === sys.id);
+  const queued = game.queue.filter((b) => b.systemId === sys.id && b.faction === PLAYER);
+  const buildable = sys.owner === PLAYER && sys.shipyard;
+  const traits = [`Industry ${sys.industry}`, `Defense ${sys.defense}`, sys.shipyard && 'Shipyard', sys.capital && 'Capital'];
+  return `
+    <section>
+      <h2>${sys.name}</h2>
+      <p class="${sys.owner}">${FACTION_NAMES[sys.owner]}</p>
+      <p class="dim">${traits.filter(Boolean).join(' · ')}</p>
+      ${sys.id === hero().home ? `<p class="homeworld" style="--hero:${hero().color}">★ Homeworld of ${hero().name}</p>` : ''}
+      ${fleets.map(fleetHtml).join('') || '<p class="dim">No fleets here.</p>'}
+      ${queued.length ? `<p class="dim">In production: ${queued.map((b) => UNITS[b.unit].name).join(', ')} (ready next turn)</p>` : ''}
+      ${
+        buildable
+          ? `<h3>Shipyard</h3><div class="builds">${BUILDABLE.map((id) => {
+              const u = UNITS[id];
+              return `<button class="build" data-act="build" data-id="${id}" ${game.production.league < u.cost ? 'disabled' : ''}>
+                <img src="${shipUrl(id)}" alt="">
+                <span><b>${u.name}</b><span class="dim small">${UNIT_BLURBS[id]}</span><span class="small">⚔ ${u.attack} · ⛨ ${u.hull} · <b>${u.cost}</b> prod</span></span>
+              </button>`;
+            }).join('')}</div>`
+          : ''
+      }
+    </section>`;
+}
+
+let helpOpen: boolean | null = null; // null = default (open in the first turns)
+// 'toggle' does not bubble, so listen in the capture phase.
+panel.addEventListener('toggle', (e) => (e.target as HTMLElement).matches('details.help') && (helpOpen = (e.target as HTMLDetailsElement).open), true);
+
+panel.addEventListener('click', (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (!el) return;
+  const { act, id } = el.dataset;
+  if (act === 'end') endTurn();
+  else if (act === 'idle') nextIdleFleet();
+  else if (act === 'mute') {
+    toggleMute();
+    sfx.click();
+    renderPanel();
+  } else if (act === 'new') newCampaign(true);
+  else if (act === 'fleet' && id) {
+    sfx.click();
+    select(store.selectedSystem, store.selectedFleet === id ? null : id);
+  } else if (act === 'build' && id && store.selectedSystem) command({ type: 'build', systemId: store.selectedSystem, unit: id as UnitId });
+});

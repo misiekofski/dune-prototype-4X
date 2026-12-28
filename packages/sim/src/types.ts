@@ -1,0 +1,63 @@
+import type { FactionId, HeroId, UnitId } from '@jihad/content';
+
+export type Units = Partial<Record<UnitId, number>>;
+
+export interface StarSystem {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  owner: FactionId;
+  industry: number;
+  defense: number; // garrison strength; 0 = can be captured by any fleet
+  shipyard: boolean;
+  capital: boolean;
+}
+
+export interface Fleet {
+  id: string;
+  owner: FactionId;
+  systemId: string;
+  units: Units;
+  path: string[]; // remaining hops, one per turn
+}
+
+export interface BuildOrder {
+  faction: FactionId;
+  systemId: string;
+  unit: UnitId;
+}
+
+export interface GameState {
+  version: 3;
+  hero: HeroId;
+  chapter: number; // index into CHAPTERS; past the end = campaign finished
+  progress: { built: number; held: number }; // per-chapter objective counters
+  attackBonus: Record<FactionId, number>; // damage multiplier per faction
+  seed: number;
+  rng: number;
+  turn: number;
+  nextId: number;
+  systems: StarSystem[];
+  lanes: [string, string][];
+  fleets: Fleet[];
+  production: Record<FactionId, number>;
+  queue: BuildOrder[];
+  capitals: { league: string; machines: string };
+  winner: FactionId | null;
+}
+
+export type Command =
+  | { type: 'move'; fleetId: string; to: string } // to = current system means stop
+  | { type: 'build'; systemId: string; unit: UnitId };
+
+export interface TurnReport {
+  turn: number;
+  events: string[];
+  // Structured data for client animations.
+  moves: { fleetId: string; from: string; to: string }[];
+  battles: string[]; // system ids
+  captures: string[]; // system ids
+  merged: { from: string; into: string }[]; // idle fleets joined in the same system
+  chapterComplete: number | null; // index of the chapter finished this turn
+}
