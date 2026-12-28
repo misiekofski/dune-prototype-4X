@@ -121,7 +121,7 @@ export class MapScene extends Phaser.Scene {
     for (let i = 0; i < 7; i++) {
       const n = this.add
         .image(Math.random() * W, Math.random() * H, 'nebula')
-        .setTint(pick([0x6a3fa0, 0x2a6f8f, 0x8f3a2a, 0x3a2a8f, 0x1f5f6a]))
+        .setTint(pick([0x8a4a1f, 0x6a2f14, 0x9c5a22, 0x3a2a5f, 0x5a3a1a]))
         .setAlpha(0.22)
         .setScale(2.5 + Math.random() * 2.5)
         .setBlendMode(ADD)
@@ -166,7 +166,7 @@ export class MapScene extends Phaser.Scene {
     const baseColor = isHome ? hero().color : '#c8cdd8';
     const label = this.add
       .text(x, y + r + 6, isHome ? `★ ${sys.name}` : sys.name, {
-        fontFamily: 'system-ui, sans-serif',
+        fontFamily: 'Cinzel, Georgia, serif',
         fontSize: '12px',
         fontStyle: isHome ? 'bold' : 'normal',
         color: baseColor,
@@ -196,7 +196,7 @@ export class MapScene extends Phaser.Scene {
     const ring = this.add.circle(0, 0, 30).setStrokeStyle(2, 0x9fd1ff, 0.9).setVisible(false);
     const base = this.add.image(0, 0, 'glow').setDisplaySize(70, 46).setTint(OWNER_COLOR[f.owner]).setBlendMode(ADD).setAlpha(0.35);
     const label = this.add
-      .text(0, 18, '', { fontFamily: 'system-ui, sans-serif', fontSize: '12px', fontStyle: 'bold', color: OWNER_CSS[f.owner], stroke: '#05060a', strokeThickness: 3 })
+      .text(0, 18, '', { fontFamily: 'Cinzel, Georgia, serif', fontSize: '12px', fontStyle: 'bold', color: OWNER_CSS[f.owner], stroke: '#05060a', strokeThickness: 3 })
       .setOrigin(0.5, 0);
     const box = this.add.container(p.x, p.y, [base, ring, ships, label]).setSize(60, 46).setDepth(10).setAlpha(fadeIn ? 0 : 1);
     box
@@ -244,7 +244,7 @@ export class MapScene extends Phaser.Scene {
     for (const [a, b] of game.lanes) {
       const A = pos.get(a)!;
       const B = pos.get(b)!;
-      const color = A.owner === B.owner ? OWNER_COLOR[A.owner] : 0x3a4560;
+      const color = A.owner === B.owner ? OWNER_COLOR[A.owner] : 0x5a4630;
       this.lanes.lineStyle(6, color, 0.07).lineBetween(px(A.x), py(A.y), px(B.x), py(B.y));
       this.lanes.lineStyle(1.5, color, A.owner === B.owner ? 0.5 : 0.35).lineBetween(px(A.x), py(A.y), px(B.x), py(B.y));
     }
@@ -316,7 +316,7 @@ export class MapScene extends Phaser.Scene {
     const { game } = store;
     const label = (x: number, y: number, text: string, color: string) =>
       this.add
-        .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: '11px', fontStyle: 'bold', color, stroke: '#05060a', strokeThickness: 3 })
+        .text(x, y, text, { fontFamily: 'Cinzel, Georgia, serif', fontSize: '11px', fontStyle: 'bold', color, stroke: '#05060a', strokeThickness: 3 })
         .setOrigin(0.5, 1)
         .setDepth(8);
 
@@ -483,7 +483,7 @@ export class MapScene extends Phaser.Scene {
 
   private floatText(x: number, y: number, text: string, color: string) {
     const t = this.add
-      .text(x, y, text, { fontFamily: 'system-ui, sans-serif', fontSize: '14px', fontStyle: 'bold', color, stroke: '#05060a', strokeThickness: 4 })
+      .text(x, y, text, { fontFamily: 'Cinzel, Georgia, serif', fontSize: '14px', fontStyle: 'bold', color, stroke: '#05060a', strokeThickness: 4 })
       .setOrigin(0.5)
       .setDepth(21);
     this.tweens.add({ targets: t, y: y - 26, alpha: { from: 1, to: 0 }, duration: 1400, ease: 'Sine.easeOut', onComplete: () => t.destroy() });

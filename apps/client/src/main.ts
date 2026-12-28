@@ -5,18 +5,24 @@ import { H, MapScene, W } from './map';
 import { renderPanel } from './panel';
 import { endTurn, hadSave, nextIdleFleet, select, subscribe } from './store';
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'map',
-  width: W,
-  height: H,
-  backgroundColor: '#05060c',
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: MapScene,
+let game: Phaser.Game | null = null;
+// Canvas text can't swap fonts later, so start the map once the web fonts are in (or failed, e.g. offline).
+const fontsLoaded = Promise.all(['16px Cinzel', '16px "Barlow Semi Condensed"'].map((f) => document.fonts.load(f))).catch(() => null);
+const fontTimeout = new Promise((r) => setTimeout(r, 2500));
+void Promise.race([fontsLoaded, fontTimeout]).then(() => {
+  game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'map',
+    width: W,
+    height: H,
+    backgroundColor: '#080605',
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scene: MapScene,
+  });
 });
 
 subscribe(() => {
-  const scene = game.scene.getScene('map') as MapScene | null;
+  const scene = game?.scene.getScene('map') as MapScene | null | undefined;
   if (scene?.sys.isActive()) scene.sync();
   renderPanel();
 });
