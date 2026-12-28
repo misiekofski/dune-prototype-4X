@@ -111,6 +111,11 @@ function advanceCampaign(s: GameState, report: TurnReport): void {
   for (const [unit, n] of entries(ch.reward.units ?? {})) for (let i = 0; i < n; i++) addUnits(s, PLAYER, base, unit);
   s.chapter++;
   s.progress = { built: 0, held: 0 };
+  const muster = CHAPTERS[s.chapter]?.muster;
+  if (muster && getSystem(s, muster.system).owner === 'machines') {
+    for (const [unit, n] of entries(muster.units)) for (let i = 0; i < n; i++) addUnits(s, 'machines', muster.system, unit);
+    report.events.push(`Omnius musters a fleet at ${getSystem(s, muster.system).name}.`);
+  }
 }
 
 function mergeIdle(s: GameState, report: TurnReport): void {

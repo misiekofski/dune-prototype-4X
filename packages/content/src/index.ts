@@ -206,6 +206,7 @@ export interface Chapter {
   objectives: Objective[];
   ai: AiMode; // how aggressive Omnius is during this chapter
   machineIncome: number; // multiplier on machine production
+  muster?: { system: string; units: Partial<Record<UnitId, number>> }; // machine fleet raised when the chapter begins
   reward: { production?: number; units?: Partial<Record<UnitId, number>> };
   rewardText: string;
 }
@@ -234,7 +235,7 @@ export const CHAPTERS: Chapter[] = [
     story: 'Omnius has noticed us. Its raiders probe our frontier. Watch for the red routes on the map: they show where the machines will strike. Hold the line.',
     objectives: [{ kind: 'hold', systems: ['ginaz', 'harmonthep'], turns: 3 }],
     ai: 'raid',
-    machineIncome: 0.7,
+    machineIncome: 0.85,
     reward: { units: { ballista: 2 } },
     rewardText: '2 Ballista Battleships',
   },
@@ -243,7 +244,7 @@ export const CHAPTERS: Chapter[] = [
     story: 'Richese is the gate to the Synchronized Worlds. Take it, and the road to the machine heartland opens.',
     objectives: [{ kind: 'capture', system: 'richese' }],
     ai: 'raid',
-    machineIncome: 0.8,
+    machineIncome: 1,
     reward: { production: 25 },
     rewardText: '+25 production',
   },
@@ -252,7 +253,8 @@ export const CHAPTERS: Chapter[] = [
     story: 'Bela Tegeuse builds the machine fleets. Every turn it stands, more warships come for us. Silence it.',
     objectives: [{ kind: 'capture', system: 'bela' }],
     ai: 'assault',
-    machineIncome: 1,
+    machineIncome: 1.2,
+    muster: { system: 'bela', units: { warship: 2, robotShip: 4 } },
     reward: { units: { ballista: 3 } },
     rewardText: '3 Ballista Battleships',
   },
@@ -261,7 +263,8 @@ export const CHAPTERS: Chapter[] = [
     story: 'The Evermind waits on Corrin, behind its last and strongest fleet. Gather everything. This is the final battle of the Jihad.',
     objectives: [{ kind: 'capture', system: 'corrin' }],
     ai: 'assault',
-    machineIncome: 1,
+    machineIncome: 1.2,
+    muster: { system: 'corrin', units: { warship: 6, robotShip: 8 } },
     reward: {},
     rewardText: 'Victory',
   },

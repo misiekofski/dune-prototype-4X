@@ -49,6 +49,16 @@ export function cachedOdds(g: GameState, f: Fleet, target: string): number | nul
 }
 
 export function advise(g: GameState, selectedFleet: string | null): Advice {
+  const a = adviseCore(g, selectedFleet);
+  // Production piles up unnoticed while we wait on fleets: say so on every "press End turn" advice.
+  const yard = g.systems.find((s) => s.owner === PLAYER && s.shipyard);
+  if (a.endTurn && yard && g.production.league >= 2 * UNITS.ballista.cost) {
+    return { ...a, text: `${a.text} We also have ${g.production.league} production idle: build ships at ${yard.name} first.` };
+  }
+  return a;
+}
+
+function adviseCore(g: GameState, selectedFleet: string | null): Advice {
   if (g.winner) return { text: g.winner === PLAYER ? 'We have won. Humanity is free.' : 'All is lost.' };
   if (g.pendingEvent) return { text: 'A decision awaits our answer. Choose before we end the turn.' };
   const ch = CHAPTERS[g.chapter];
@@ -96,6 +106,8 @@ export function advise(g: GameState, selectedFleet: string | null): Advice {
       };
     }
     if (o.kind === 'build') {
+      const queued = g.queue.filter((b) => b.faction === PLAYER).length;
+      if (g.progress.built + queued >= o.count) return { text: `${queued} ship(s) in production. They launch when the turn ends: press End turn.`, endTurn: true };
       if (g.production.league >= UNITS.frigate.cost && yards.length) {
         return { text: `Click a shipyard world (${yards.join(', ')}) and build ships. You have ${g.production.league} production.` };
       }

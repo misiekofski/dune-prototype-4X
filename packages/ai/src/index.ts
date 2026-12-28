@@ -31,6 +31,7 @@ export function planMachines(s: GameState): Command[] {
   for (const f of s.fleets) {
     if (raiding) break;
     if (f.owner !== ME || f.path.length) continue;
+    if (f.systemId === s.capitals.machines && s.chapter === CHAPTERS.length - 1) continue; // the last stand: Omnius keeps its fleet home
     const size = unitCount(f.units);
     if (size < (f.systemId === s.capitals.machines ? CAPITAL_GUARD : ATTACK_SIZE)) continue;
     let best: { id: string; score: number } | null = null;

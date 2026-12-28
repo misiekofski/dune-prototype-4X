@@ -463,11 +463,14 @@ export class MapScene extends Phaser.Scene {
       const won = game.winner === PLAYER;
       (won ? sfx.capture : sfx.lost)();
       const name = hero().name;
+      // A rank to beat next time: fast and with few worlds lost.
+      const rank = game.turn <= 20 && game.worldsLost <= 3 ? 'Legend of the Jihad' : game.turn <= 28 && game.worldsLost <= 8 ? 'Hero of the League' : 'Veteran of the Jihad';
+      const stats = `<br><br><small>${game.turn} turns · ${game.worldsLost} worlds lost · Zeal ${game.zeal}${won ? ` · Rank: <b>${rank}</b>` : ''}</small>`;
       showOverlay(
         won ? 'Victory' : 'Defeat',
-        won
+        (won
           ? `Corrin burns. The Evermind is broken, and ${name} will be remembered for ten thousand years.`
-          : `Salusa Secundus has fallen. ${name}'s Jihad ends in fire, and Omnius rules the known universe.`,
+          : `Salusa Secundus has fallen. ${name}'s Jihad ends in fire, and Omnius rules the known universe.`) + stats,
         won,
         () => newCampaign(false),
       );
@@ -795,6 +798,7 @@ export class MapScene extends Phaser.Scene {
     const sys = game.systems.find((s) => s.id === systemId)!;
     const fleet = game.fleets.find((f) => f.id === selectedFleet);
     this.preview = fleet && fleet.systemId !== systemId ? findPath(game, fleet.systemId, systemId) : null;
+    if (!fleet && systemId === store.selectedSystem) return hideTip(); // its action card is open; don't cover it
     const strength = (o: FactionId) => game.fleets.filter((f) => f.systemId === systemId && f.owner === o).reduce((a, f) => a + unitCount(f.units), 0);
     const lines = [
       `<b>${sys.name}</b>`,
