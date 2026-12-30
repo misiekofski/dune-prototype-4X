@@ -182,8 +182,8 @@ describe('zeal and dilemmas', () => {
     expect(s.zeal).toBe(50);
     s.fleets = [{ id: 'f1', owner: 'league', systemId: 'harmonthep', units: { ballista: 10 }, path: [] }];
     const after = resolveTurn(s).state;
-    expect(after.zeal).toBe(53); // unallied world liberated
-    expect(resolveTurn(after).state.zeal).toBe(52); // no news: fervor fades
+    expect(after.zeal).toBe(52); // unallied world liberated (+3), then the usual cooling (-1)
+    expect(resolveTurn(after).state.zeal).toBe(51); // no news: fervor fades
   });
 
   it('high zeal boosts League damage odds', () => {
@@ -331,5 +331,48 @@ describe('lane interception', () => {
     expect(report.laneBattles).toHaveLength(0);
     expect(state.fleets.find((f) => f.id === 'L')!.systemId).toBe(b);
     expect(state.fleets.find((f) => f.id === 'M')!.systemId).toBe(a);
+  });
+});
+
+describe('late-game brakes', () => {
+  it('high Zeal cools quickly without new victories', () => {
+    const s = newGame(7, 'xavier');
+    s.zeal = 95;
+    expect(resolveTurn(s).state.zeal).toBe(91); // 1 + floor(45 / 15)
+  });
+
+  it('each researched tech makes the next one dearer', () => {
+    const s = newGame(7);
+    s.production.league = 500;
+    const first = applyCommand(s, 'league', { type: 'research', tech: 'shields2' });
+    expect(s.production.league - first.production.league).toBe(20);
+    s.techs.push('assembly', 'sermons');
+    const third = applyCommand(s, 'league', { type: 'research', tech: 'shields2' });
+    expect(s.production.league - third.production.league).toBe(28); // 20 * (1 + 0.2 * 2)
+  });
+
+  it('League fleets cost upkeep each turn', () => {
+    const a = newGame(7);
+    const b = newGame(7);
+    b.fleets.push({ id: 'big', owner: 'league', systemId: 'salusa', units: { ballista: 10 }, path: [] });
+    expect(resolveTurn(a).state.production.league - resolveTurn(b).state.production.league).toBe(6); // 120 cost x 5%
+  });
+
+  it('a lost hold world pauses the hold count instead of resetting it', () => {
+    let s = newGame(7);
+    s.chapter = 2; // Hold Ginaz + Harmonthep
+    getSystem(s, 'harmonthep').owner = 'league';
+    s.progress.held = 3;
+    getSystem(s, 'ginaz').owner = 'machines';
+    s = resolveTurn(s).state;
+    expect(s.progress.held).toBe(3);
+  });
+
+  it('every map starts both sides with the same number of worlds', () => {
+    const count = (seed: number, o: string) => newGame(seed).systems.filter((x) => x.owner === o).length;
+    for (const seed of [1, 2, 3, 99]) {
+      expect(count(seed, 'league')).toBe(count(1, 'league'));
+      expect(count(seed, 'machines')).toBe(count(1, 'machines'));
+    }
   });
 });

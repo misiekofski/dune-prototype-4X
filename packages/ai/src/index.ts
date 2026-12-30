@@ -65,7 +65,9 @@ export function planMachines(s: GameState): Command[] {
     const atCapital = f.systemId === s.capitals.machines;
     if (atCapital && (lastStand || unitCount(f.units) < CAPITAL_GUARD)) continue; // Omnius keeps its guard home
     const best = bestTarget(s, f, mode);
-    if (best) order(f, best);
+    // Last stand: every fleet falls back to defend Corrin, unless it can take the League capital.
+    if (lastStand && !atCapital) order(f, best === s.capitals.league ? best : s.capitals.machines);
+    else if (best) order(f, best);
     else if (staging && !atCapital) order(f, staging.id); // too weak alone: gather and merge
   }
 

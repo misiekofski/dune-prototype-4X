@@ -8,7 +8,7 @@ export function toast(html: string, kind: 'info' | 'good' | 'bad' | 'omnius' = '
   el.className = `toast ${kind}`;
   el.innerHTML = html;
   toasts.append(el);
-  while (toasts.children.length > 4) toasts.firstElementChild!.remove();
+  while (toasts.children.length > 3) toasts.firstElementChild!.remove();
   setTimeout(() => el.classList.add('out'), ms);
   setTimeout(() => el.remove(), ms + 400);
 }

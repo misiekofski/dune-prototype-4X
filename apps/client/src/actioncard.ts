@@ -4,6 +4,7 @@ import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, UNITS, UNIT_BLURBS, 
 import { hasTech, unitCost, unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
 import { shipUrl, type ShipId } from './art';
 import { sfx } from './sfx';
+import { hideTip } from './ui';
 import { PLAYER, command, select, store } from './store';
 
 const card = document.getElementById('action')!;
@@ -53,27 +54,28 @@ export function renderAction() {
   const myFleets = here.filter((f) => f.owner === PLAYER);
   const enemyShips = here.filter((f) => f.owner !== PLAYER).reduce((a, f) => a + unitCount(f.units), 0);
   const parts: string[] = [];
+  let fleetChips = '';
 
   // Your fleets here: click one to give it orders (enters orders mode, this card closes).
   if (myFleets.length) {
-    parts.push(`<div class="ac-label">Fleets</div><div class="ac-row">${myFleets
+    fleetChips = (`${myFleets
       .map(
-        (f) => `<button class="ac-fleet" data-ac="fleet" data-id="${f.id}" title="Give orders">
-          <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>${f.path.length ? '<small>moving</small>' : ''}
+        (f) => `<button class="ac-fleet" data-ac="fleet" data-id="${f.id}" title="Give orders${f.path.length ? ' (moving)' : ''}">
+          <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>
         </button>`,
       )
-      .join('')}</div>`);
+      .join('')}`);
   }
 
   // 3. Build ships (own shipyard).
   if (mine && sys.shipyard) {
     const queued = game.queue.filter((b) => b.systemId === sys.id && b.faction === PLAYER).length;
     const ships = BUILDABLE.filter((id) => !UNITS[id].tech || hasTech(game, UNITS[id].tech!));
-    parts.push(`<div class="ac-label">Build${queued ? ` · ${queued} queued` : ''}</div><div class="ac-row">${ships.map((id) => {
+    parts.push(`<div class="ac-row" title="Build${queued ? ` · ${queued} queued` : ''}">${ships.map((id) => {
       const u = UNITS[id];
       const cost = unitCost(game, PLAYER, id);
       return `<button class="ac-build" data-ac="build" data-id="${id}" ${game.production.league < cost ? 'disabled' : ''} title="${u.name}: ⚔${u.attack} ⛨${u.hull}${u.tags.includes('shielded') ? ' · shielded' : ''}&#10;${UNIT_BLURBS[id]}">
-        <img src="${shipUrl(id)}" alt=""><span>${u.name.split(' ').at(-1)}</span><small>◆${cost}</small>
+        <img src="${shipUrl(id)}" alt="${u.name}"><small>◆${cost}</small>
       </button>`;
     }).join('')}</div>`);
   }
@@ -81,14 +83,14 @@ export function renderAction() {
   // 4. Develop the world.
   if (mine) {
     const project = game.projects.find((p) => p.systemId === sys.id);
-    parts.push(`<div class="ac-label">Develop${project ? ` · ${UPGRADES[project.upgrade].name.split(' ').at(-1)} next turn` : ''}</div><div class="ac-row">${(Object.keys(UPGRADES) as UpgradeId[])
+    parts.push(`<div class="ac-row" title="Develop${project ? ` · ${UPGRADES[project.upgrade].name} next turn` : ''}">${(Object.keys(UPGRADES) as UpgradeId[])
       .map((u) => {
         const cost = upgradeCost(sys, u);
         const lvl = upgradeLevel(sys, u);
         const max = UPGRADES[u].costs.length;
         const disabled = cost === null || !!project || game.production.league < cost;
         return `<button class="ac-up" data-ac="upgrade" data-id="${u}" ${disabled ? 'disabled' : ''} title="${UPGRADES[u].name} (level ${lvl}/${max}): ${upgradeGain(u)}">
-          <span class="ac-icon">${UP_ICON[u]}</span><span>${UPGRADES[u].name.split(' ').at(-1)}</span><small>${cost === null ? 'Max' : `◆${cost}`}</small>
+          <span class="ac-icon">${project?.upgrade === u ? '⏳' : UP_ICON[u]}</span><small>${cost === null ? 'Max' : `◆${cost}`}</small>
         </button>`;
       })
       .join('')}</div>`);
@@ -103,8 +105,9 @@ export function renderAction() {
       <span><b>${sys.name}</b><small class="${sys.owner}">${FACTION_NAMES[sys.owner]}</small></span>
       <button class="ac-x" data-ac="close" aria-label="Close">×</button>
     </div>
-    <div class="ac-stats"><span title="Industry">⚙ ${sys.industry}</span><span title="Defense">⛨ ${sys.defense}/${sys.maxDefense}</span>${mine ? `<span title="Your production">◆ ${game.production.league}</span>` : ''}</div>
+    <div class="ac-stats"><span title="Industry">⚙ ${sys.industry}</span><span title="Defense">⛨ ${sys.defense}/${sys.maxDefense}</span>${mine ? `<span title="Your production">◆ ${game.production.league}</span>` : ''}${fleetChips}</div>
     ${parts.join('')}`;
+  hideTip(); // the world's hover tooltip would sit on top of its own card
   if (sys.id !== lastSystem) {
     card.classList.remove('pop');
     void card.offsetWidth; // restart the pop-in animation
@@ -137,18 +140,29 @@ export function placeAction(at: Placement | null) {
   const clampX = (v: number) => Math.min(Math.max(8, v), at.mapW - w - 8);
   const clampY = (v: number) => Math.min(Math.max(8, v), at.mapH - h - 8);
   const gap = at.r + 12;
+  // Sides first, then diagonals, then the four map corners as a last resort.
   const candidates = [
     { left: at.x + gap, top: at.y - h / 2 },
     { left: at.x - gap - w, top: at.y - h / 2 },
     { left: at.x - w / 2, top: at.y + gap },
     { left: at.x - w / 2, top: at.y - gap - h },
+    { left: at.x + gap, top: at.y + gap * 0.5 },
+    { left: at.x + gap, top: at.y - gap * 0.5 - h },
+    { left: at.x - gap - w, top: at.y + gap * 0.5 },
+    { left: at.x - gap - w, top: at.y - gap * 0.5 - h },
+    { left: 8, top: 8 },
+    { left: at.mapW, top: 8 },
+    { left: 8, top: at.mapH },
+    { left: at.mapW, top: at.mapH },
   ].map((c, i) => {
     const left = clampX(c.left);
     const top = clampY(c.top);
     const covers = at.avoid.filter((p) => p.x > left - 24 && p.x < left + w + 24 && p.y > top - 24 && p.y < top + h + 24).length;
     // Clamping can push the card back over its own world: penalize that heavily.
     const selfHit = at.x > left - 8 && at.x < left + w + 8 && at.y > top - 8 && at.y < top + h + 8 ? 100 : 0;
-    return { left, top, score: covers * 10 + selfHit + i }; // i: mild preference for right, then left
+    // Covering a world you may want to click next is the worst; then prefer staying close to the selection.
+    const far = Math.hypot(left + w / 2 - at.x, top + h / 2 - at.y) / 80;
+    return { left, top, score: covers * 30 + selfHit + far + i * 0.1 };
   });
   const best = candidates.reduce((a, b) => (b.score < a.score ? b : a));
   card.style.transform = `translate(${Math.round(best.left)}px, ${Math.round(best.top)}px)`;

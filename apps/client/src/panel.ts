@@ -1,5 +1,5 @@
 import { CHAPTERS, DIFFICULTIES, EVENTS, FACTION_NAMES, TECHS, UNITS, ZEAL_BANDS, zealBand, type Branch, type TechId } from '@jihad/content';
-import { entries, hasTech, incomeOf, techBlocked, turnsLeft, type Fleet, type StarSystem } from '@jihad/sim';
+import { entries, hasTech, incomeOf, techBlocked, techCost, turnsLeft, upkeepOf, type Fleet, type StarSystem } from '@jihad/sim';
 import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
 import { isMuted, sfx, toggleMute } from './sfx';
@@ -50,13 +50,14 @@ export function renderPanel() {
       ${
         danger.length
           ? `<div class="threats">${danger
+              .slice(0, 3)
               .map((t) => `<div title="${t.size} machine ships reach ${systemName(t.target)} in ${t.turns} turn(s)">⚠ <b>${t.size}</b> → <b>${systemName(t.target)}</b> · ${t.turns}⌛</div>`)
-              .join('')}</div>`
+              .join('')}${danger.length > 3 ? `<div class="dim small" title="${danger.slice(3).map((t) => `${t.size} → ${systemName(t.target)}`).join(', ')}">+${danger.length - 3} more</div>` : ''}</div>`
           : ''
       }
       <div class="stats">
         <div title="Turn"><span class="dim">⌛</span><b>${game.turn}</b></div>
-        <div title="Production: spend it on ships, buildings and research. +${income} next turn."><span class="dim">◆</span><b>${game.production.league}</b><span class="dim small">+${income}</span></div>
+        <div title="Production: spend it on ships, buildings and research.&#10;+${income} next turn (fleet upkeep −${upkeepOf(game)} included)."><span class="dim">◆</span><b>${game.production.league}</b><span class="dim small">+${income}</span></div>
         <div title="Worlds held"><span class="dim">⚑</span><b>${owned}</b><span class="dim small">/${game.systems.length}</span></div>
       </div>
       <div class="zeal" title="${band.text} Captures raise Zeal, losses lower it.">
@@ -66,7 +67,7 @@ export function renderPanel() {
         </div>
       </div>
       ${researchHtml()}
-      <div class="row">
+      <div class="row endturn">
         ${
           pending
             ? `<button data-act="decide" class="primary pulse">Decide: ${pending.title}</button>`
@@ -96,8 +97,9 @@ function researchHtml() {
     const active = game.research === id;
     const why = done || active ? null : techBlocked(game, id);
     const state = done ? 'done' : active ? 'active' : why ? 'locked' : 'open';
+    const cost = techCost(game, id);
     const status = done ? 'Researched' : active ? 'Ready next turn' : (why ?? 'Click to research');
-    return `<button class="tech ${state}" data-act="research" data-id="${id}" ${state === 'open' ? '' : 'aria-disabled="true"'} title="${t.name} · ◆${t.cost}&#10;${t.desc}&#10;${status}">${t.icon}<small>${done ? '✔' : t.cost}</small></button>`;
+    return `<button class="tech ${state}" data-act="research" data-id="${id}" ${state === 'open' ? '' : 'aria-disabled="true"'} title="${t.name} · ◆${cost}&#10;${t.desc}&#10;${status}">${t.icon}<small>${done ? '✔' : cost}</small></button>`;
   };
   return `<div class="research" aria-label="Research">${BRANCHES.map(
     (b) => `<div class="branch"><span class="dim small">${b}</span>${TECHS.filter((t) => t.branch === b)

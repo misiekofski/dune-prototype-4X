@@ -245,6 +245,9 @@ export const ASSEMBLY_DISCOUNT = 0.75;
 export const DEEP_MINING_INCOME = 1.25;
 export const LASGUN_ATTACK = 0.15;
 export const SERMON_ZEAL = 3;
+export const TECH_COST_GROWTH = 0.2; // each tech owned makes the next one 20% dearer
+export const SHIP_UPKEEP = 0.05; // League pays this share of every ship's cost each turn
+export const START_WORLDS = { league: 6, machines: 6 }; // generated worlds each side starts with, besides the named ones
 
 // ---- Difficulty ladder (winning at a level unlocks the next) ----
 
@@ -257,7 +260,7 @@ export interface Difficulty {
 }
 
 export const DIFFICULTIES: Difficulty[] = [
-  { name: 'Recruit', machineIncome: 1, machineAttack: 1, extraFleet: {}, legacy: 1 },
+  { name: 'Recruit', machineIncome: 1.1, machineAttack: 1, extraFleet: {}, legacy: 1 },
   { name: 'Veteran', machineIncome: 1.25, machineAttack: 1.05, extraFleet: { robotShip: 3 }, legacy: 1.5 },
   { name: 'Commander', machineIncome: 1.5, machineAttack: 1.1, extraFleet: { robotShip: 4, warship: 1 }, legacy: 2 },
   { name: 'Primero', machineIncome: 1.8, machineAttack: 1.25, extraFleet: { robotShip: 6, warship: 2 }, legacy: 2.5 },

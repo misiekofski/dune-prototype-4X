@@ -16,7 +16,8 @@ const px = (x: number) => 50 + x * (W - 100);
 const py = (y: number) => 40 + y * (H - 90);
 
 const MOVE_MS = 1400;
-const BATTLE_MS = 1600; // per battle; battles play one after another
+const BATTLE_MS = 1600; // one battle effect
+const BATTLE_SPAN = 2400; // many battles overlap so a busy turn never waits much longer than this
 const MIN_ZOOM = 0.85;
 const MAX_ZOOM = 3;
 const ADD = Phaser.BlendModes.ADD;
@@ -416,7 +417,7 @@ export class MapScene extends Phaser.Scene {
         const r = radiusOf(sys);
         const ring = this.add.image(x, y, 'ring').setTint(0xe0bb5c).setDisplaySize(r * 2 + 30, r * 2 + 30).setDepth(7);
         this.tweens.add({ targets: ring, alpha: { from: 1, to: 0.3 }, scale: ring.scale * 1.12, duration: 900, yoyo: true, repeat: -1 });
-        this.markers.push(ring, label(x, y - r - 18, o.kind === 'capture' ? '★ OBJECTIVE' : '★ HOLD', '#e0bb5c'));
+        this.markers.push(ring, label(x - r - 10, y - r + 2, '★', '#e0bb5c').setFontSize(16));
       }
     }
 
@@ -427,7 +428,7 @@ export class MapScene extends Phaser.Scene {
     }
     for (const [id, t] of byTarget) {
       const sys = game.systems.find((s) => s.id === id)!;
-      const text = label(px(sys.x), py(sys.y) + radiusOf(sys) + 34, `⚠ ${t.size} ships in ${t.turns}`, '#ff8a80').setOrigin(0.5, 0);
+      const text = label(px(sys.x) + radiusOf(sys) + 6, py(sys.y) - radiusOf(sys) + 2, `⚠${t.size}·${t.turns}`, '#ff8a80').setOrigin(0, 1);
       this.tweens.add({ targets: text, alpha: { from: 1, to: 0.4 }, duration: 600, yoyo: true, repeat: -1 });
       this.markers.push(text);
     }
@@ -459,8 +460,9 @@ export class MapScene extends Phaser.Scene {
       ...(report.battles ?? []).map((id) => () => this.battleFx(px(sysAt(id).x), py(sysAt(id).y), radiusOf(sysAt(id)) + 26)),
     ];
     this.time.delayedCall(moves.length ? MOVE_MS : 0, () => {
-      battles.forEach((fx, i) => this.time.delayedCall(i * BATTLE_MS, fx));
-      this.time.delayedCall(battles.length * BATTLE_MS, () => {
+      const step = Math.min(BATTLE_MS, BATTLE_SPAN / Math.max(1, battles.length));
+      battles.forEach((fx, i) => this.time.delayedCall(i * step, fx));
+      this.time.delayedCall(battles.length ? (battles.length - 1) * step + BATTLE_MS * 0.7 : 0, () => {
         for (const id of report.captures ?? []) this.captureFx(id);
         setBusy(false);
         this.afterTurn(report);
@@ -495,13 +497,12 @@ export class MapScene extends Phaser.Scene {
       showChapter(game.chapter, report.chapterComplete, () => showDecision());
     } else showDecision();
     sfx.turn();
-    toast(`<b>Turn ${game.turn}</b>`, 'info', 1800);
-    for (const t of threats(game)) {
+    for (const t of threats(game).filter((x) => x.important)) {
       if (this.knownThreats.has(t.fleetId)) continue;
       this.knownThreats.add(t.fleetId);
       toast(`⚠ <b>${t.size}</b> machines → <b>${game.systems.find((s) => s.id === t.target)?.name}</b> · ${t.turns}⌛`, 'bad', 5000);
     }
-    if (Math.random() < 0.3) {
+    if (Math.random() < 0.15) {
       const taunts = OMNIUS_TAUNTS.filter((t) => t !== this.lastTaunt);
       this.lastTaunt = pick(taunts);
       toast(`<b>OMNIUS:</b> ${this.lastTaunt}`, 'omnius', 5000);
@@ -664,13 +665,24 @@ export class MapScene extends Phaser.Scene {
     cam.centerOn(W / 2, H / 2);
     this.input.mouse?.disableContextMenu();
 
-    const hitOf = (over: Phaser.GameObjects.GameObject[]) => ({ kind: over[0]?.getData('kind') as string | undefined, id: over[0]?.getData('id') as string | undefined });
+    this.input.topOnly = false; // we pick the target ourselves, see hitOf
+    /**
+     * What a click means. A click on a planet's disc always means the planet, even if a fleet
+     * sprite overlaps it; sprites of fleets that no longer exist are ignored.
+     */
+    const hitOf = (over: Phaser.GameObjects.GameObject[], wp?: { x: number; y: number }) => {
+      const tagged = over.filter((o) => o.getData('kind') && (o.getData('kind') !== 'fleet' || store.game.fleets.some((f) => f.id === o.getData('id'))));
+      const world = tagged.find((o) => o.getData('kind') === 'system');
+      const sys = world && store.game.systems.find((x) => x.id === world.getData('id'));
+      const pick = sys && wp && Phaser.Math.Distance.Between(wp.x, wp.y, px(sys.x), py(sys.y)) <= radiusOf(sys) + 4 ? world : tagged[0];
+      return { kind: pick?.getData('kind') as string | undefined, id: pick?.getData('id') as string | undefined };
+    };
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       this.vel = { x: 0, y: 0 };
       this.focusTarget = null;
       Object.assign(this.ptr, { downX: p.x, downY: p.y, dragging: false, snap: null });
-      const { kind, id } = hitOf(over);
+      const { kind, id } = hitOf(over, cam.getWorldPoint(p.x, p.y));
       const own = kind === 'fleet' && store.game.fleets.find((f) => f.id === id)?.owner === PLAYER;
       this.ptr.dragFleet = p.leftButtonDown() && own && !busy ? id! : null;
     });
@@ -697,8 +709,8 @@ export class MapScene extends Phaser.Scene {
     });
 
     this.input.on('pointerup', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-      const { kind, id } = hitOf(over);
       const wp = cam.getWorldPoint(p.x, p.y);
+      const { kind, id } = hitOf(over, wp);
       if (p.rightButtonReleased()) this.onRightClick(kind, id, wp);
       else if (this.ptr.dragFleet && this.ptr.dragging) this.finishOrderDrag();
       else if (!this.ptr.dragging) {
@@ -708,9 +720,10 @@ export class MapScene extends Phaser.Scene {
         this.ptr.lastClickAt = now;
         this.ptr.lastClickId = id ?? '';
         if (kind) this.ripple(wp.x, wp.y);
-        if (kind === 'system' && double) {
+        if (kind === 'system' && double && !store.selectedFleet) {
           const s = store.game.systems.find((x) => x.id === id)!;
           this.focusOn(px(s.x), py(s.y), Math.max(this.targetZoom, 1.8));
+          select(id!); // zoom in and still open the world
         } else if (kind === 'system') this.onSystemClick(id!);
         else if (kind === 'fleet') this.onFleetClick(id!);
         else select(null);
@@ -795,6 +808,7 @@ export class MapScene extends Phaser.Scene {
   }
 
   private sendFleet(fleetId: string, to: string) {
+    this.ptr.lastClickId = ''; // an order click is not the first half of a double-click
     command({ type: 'move', fleetId, to });
     if (store.message) return; // illegal order: keep orders mode, the panel shows why
     this.routePulse(fleetId);

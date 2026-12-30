@@ -444,3 +444,16 @@ button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
 .reward { cursor: help; font-size: 14px; }
 .legacy { color: var(--accent); }
 .small-btn { display: block; margin: 0 auto 10px; padding: 4px 12px; font-size: 12px; }
+
+/* End turn stays on screen when the panel is taller than the window. */
+.row.endturn { position: sticky; bottom: 0; z-index: 2; margin: 10px -16px; padding: 8px 16px; background: linear-gradient(180deg, rgba(21, 15, 10, 0.85), var(--panel)); }
+
+/* Compact action card: icon tiles only (names in tooltips), fleets inline, so it covers as little map as possible. */
+#action { width: 212px; }
+.ac-stats { flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ac-row + .ac-row { margin-top: 5px; }
+.ac-row button { padding: 3px 2px; }
+.ac-row button img { width: 30px; height: 15px; }
+.ac-stats .ac-fleet { flex: none; min-width: 0; padding: 2px 6px; }
+.ac-stats .ac-fleet img { width: 26px; height: 13px; object-fit: contain; }
+.ac-stats .ac-fleet b { font-size: 13px; }

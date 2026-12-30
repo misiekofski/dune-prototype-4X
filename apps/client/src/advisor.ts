@@ -13,6 +13,7 @@ export interface Threat {
   target: string;
   turns: number;
   size: number;
+  important: boolean; // capital, shipyard or chapter objective
 }
 
 const nameOf = (g: GameState, id: string) => g.systems.find((s) => s.id === id)?.name ?? id;
@@ -21,13 +22,28 @@ const turnsText = (n: number) => `${n}⌛`;
 const leagueShipsAt = (g: GameState, id: string) =>
   g.fleets.filter((f) => f.owner === PLAYER && f.systemId === id).reduce((a, f) => a + unitCount(f.units), 0);
 
-/** Machine fleets on their way to a League world. */
+/**
+ * Machine fleets on their way to a League world that can actually take it
+ * (bigger than our ships plus half the garrison there). Important targets first, then soonest.
+ */
 export function threats(g: GameState): Threat[] {
+  if (g.winner) return [];
+  const objectives = CHAPTERS[g.chapter]?.objectives.flatMap((o) => (o.kind === 'capture' ? [o.system] : o.kind === 'hold' ? o.systems : [])) ?? [];
   return g.fleets
     .filter((f) => f.owner === 'machines' && f.path.length)
-    .map((f) => ({ fleetId: f.id, target: f.path.at(-1)!, turns: f.path.length, size: unitCount(f.units) }))
-    .filter((t) => g.systems.find((s) => s.id === t.target)?.owner === PLAYER)
-    .sort((a, b) => a.turns - b.turns);
+    .map((f) => {
+      const target = g.systems.find((s) => s.id === f.path.at(-1));
+      return { f, target };
+    })
+    .filter(({ f, target }) => target?.owner === PLAYER && unitCount(f.units) > leagueShipsAt(g, target.id) + target.defense / 2)
+    .map(({ f, target }) => ({
+      fleetId: f.id,
+      target: target!.id,
+      turns: f.path.length,
+      size: unitCount(f.units),
+      important: target!.capital || target!.shipyard || objectives.includes(target!.id),
+    }))
+    .sort((a, b) => Number(b.important) - Number(a.important) || a.turns - b.turns);
 }
 
 export function objectiveLine(g: GameState, o: Objective): { text: string; done: boolean } {
@@ -66,7 +82,7 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
   const yards = g.systems.filter((s) => s.owner === PLAYER && s.shipyard).map((s) => s.name);
 
   // 1. Danger first: an attack we are not ready for.
-  for (const t of threats(g)) {
+  for (const t of threats(g).filter((x) => x.important)) {
     const here = leagueShipsAt(g, t.target);
     const coming = g.fleets.some((f) => f.owner === PLAYER && f.path.at(-1) === t.target);
     if (t.turns <= 2 && here < t.size && !coming) {

@@ -1,4 +1,4 @@
-import { ASSEMBLY_DISCOUNT, EVENTS, TECHS, UNITS, UPGRADES, type FactionId, type TechId, type UnitId, type UpgradeId } from '@jihad/content';
+import { ASSEMBLY_DISCOUNT, EVENTS, TECH_COST_GROWTH, TECHS, UNITS, UPGRADES, type FactionId, type TechId, type UnitId, type UpgradeId } from '@jihad/content';
 import { applyEffects, rerollEvent } from './events';
 import { findPath } from './graph';
 import type { Command, GameState, StarSystem } from './types';
@@ -17,6 +17,10 @@ export const hasTech = (s: GameState, t: TechId) => s.techs.includes(t);
 export const unitCost = (s: GameState, faction: FactionId, u: UnitId) =>
   faction === 'league' && hasTech(s, 'assembly') ? Math.floor(UNITS[u].cost * ASSEMBLY_DISCOUNT) : UNITS[u].cost;
 
+/** Research price: grows with every tech already owned, so the tree lasts the whole war. */
+export const techCost = (s: GameState, t: TechId) =>
+  Math.round(TECHS.find((x) => x.id === t)!.cost * (1 + TECH_COST_GROWTH * s.techs.length));
+
 /** Why this tech cannot be researched now, or null if it can. */
 export function techBlocked(s: GameState, t: TechId): string | null {
   const def = TECHS.find((x) => x.id === t);
@@ -25,7 +29,7 @@ export function techBlocked(s: GameState, t: TechId): string | null {
   if (s.research) return 'Already researching this turn.';
   const prev = TECHS.find((x) => x.branch === def.branch && x.tier === def.tier - 1);
   if (prev && !hasTech(s, prev.id)) return `Needs ${prev.name} first.`;
-  return s.production.league >= def.cost ? null : 'Not enough production.';
+  return s.production.league >= techCost(s, t) ? null : 'Not enough production.';
 }
 
 /** Returns an error message, or null if the command is legal for this faction. */
@@ -83,7 +87,7 @@ export function applyCommand(prev: GameState, faction: FactionId, cmd: Command):
     s.production[faction] -= upgradeCost(s.systems.find((x) => x.id === cmd.systemId)!, cmd.upgrade)!;
     s.projects.push({ faction, systemId: cmd.systemId, upgrade: cmd.upgrade });
   } else if (cmd.type === 'research') {
-    s.production.league -= TECHS.find((t) => t.id === cmd.tech)!.cost;
+    s.production.league -= techCost(s, cmd.tech);
     s.research = cmd.tech;
   } else if (cmd.type === 'reroll') {
     s.rerolls--;

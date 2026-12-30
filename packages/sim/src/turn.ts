@@ -1,4 +1,4 @@
-import { CHAPTERS, DEEP_MINING_INCOME, DIFFICULTIES, FACTION_NAMES, LASGUN_ATTACK, SERMON_ZEAL, TECHS, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
+import { CHAPTERS, DEEP_MINING_INCOME, SHIP_UPKEEP, DIFFICULTIES, FACTION_NAMES, LASGUN_ATTACK, SERMON_ZEAL, TECHS, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
 import { hasTech } from './commands';
 import { entries, resolveCombat, resolveLaneBattle, unitCount } from './combat';
 import { clampZeal, maybeQueueEvent } from './events';
@@ -14,14 +14,18 @@ export const fleetSpeed = (s: GameState, f: Fleet) => (f.owner === PLAYER && has
 /** Turns until a fleet reaches the end of its path. */
 export const turnsLeft = (s: GameState, f: Fleet) => Math.ceil(f.path.length / fleetSpeed(s, f));
 
-/** Production each faction gains at the end of this turn, after Zeal, research and difficulty. */
+/** League fleet upkeep per turn: a share of every ship's price. Keeps huge stacks from being free. */
+export const upkeepOf = (s: GameState) =>
+  Math.floor(s.fleets.filter((f) => f.owner === PLAYER).reduce((a, f) => a + entries(f.units).reduce((b, [id, n]) => b + n * UNITS[id].cost, 0), 0) * SHIP_UPKEEP);
+
+/** Production each faction gains at the end of this turn, after Zeal, research, upkeep and difficulty. */
 export function incomeOf(s: GameState, zeal = s.zeal): Record<FactionId, number> {
   const income: Record<FactionId, number> = { league: 0, machines: 0, unallied: 0 };
   for (const sys of s.systems) income[sys.owner] += sys.industry;
   income.machines = Math.floor(income.machines * (CHAPTERS[s.chapter]?.machineIncome ?? 1) * DIFFICULTIES[s.difficulty].machineIncome);
   const band = zealBand(zeal);
   const zealMod = hasTech(s, 'crusade') ? Math.max(1, band.income) : band.income;
-  income.league = Math.floor(income.league * zealMod * (hasTech(s, 'deepmining') ? DEEP_MINING_INCOME : 1));
+  income.league = Math.floor(income.league * zealMod * (hasTech(s, 'deepmining') ? DEEP_MINING_INCOME : 1)) - upkeepOf(s);
   return income;
 }
 
@@ -48,7 +52,8 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
     }
   }
   // Fervor fades toward the middle unless victories (or choices) feed it.
-  if (s.zeal === zealBefore) s.zeal += Math.sign(ZEAL_START - s.zeal);
+  // Fervor always cools toward the middle, faster the further it is from it; only victories keep it high.
+  s.zeal += Math.sign(ZEAL_START - s.zeal) * Math.min(Math.abs(ZEAL_START - s.zeal), 1 + Math.floor(Math.abs(ZEAL_START - s.zeal) / 15));
   s.zeal = clampZeal(s.zeal);
   const bandBefore = zealBand(zealBefore).name;
   const bandNow = zealBand(s.zeal);
@@ -61,7 +66,7 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   }
 
   const income = incomeOf(s);
-  for (const f of Object.keys(income) as FactionId[]) s.production[f] += income[f];
+  for (const f of Object.keys(income) as FactionId[]) s.production[f] = Math.max(0, s.production[f] + income[f]);
 
   const done = new Map<string, number>(); // "unit@world" -> count, one report line each
   builtThisTurn = 0;
@@ -163,7 +168,8 @@ function advanceCampaign(s: GameState, report: TurnReport): void {
   const ch = CHAPTERS[s.chapter];
   if (!ch) return;
   const hold = ch.objectives.find((o) => o.kind === 'hold');
-  if (hold) s.progress.held = hold.systems.every((id) => getSystem(s, id).owner === PLAYER) ? s.progress.held + 1 : 0;
+  // A raid that takes a hold world pauses the count; it does not wipe it.
+  if (hold && hold.systems.every((id) => getSystem(s, id).owner === PLAYER)) s.progress.held++;
   if (!ch.objectives.every((o) => objectiveDone(s, o))) return;
 
   report.chapterComplete = s.chapter;
@@ -177,7 +183,8 @@ function advanceCampaign(s: GameState, report: TurnReport): void {
   s.progress = { built: builtThisTurn, held: 0 };
   const muster = CHAPTERS[s.chapter]?.muster;
   if (muster && getSystem(s, muster.system).owner === 'machines') {
-    for (const [unit, n] of entries(muster.units)) for (let i = 0; i < n; i++) addUnits(s, 'machines', muster.system, unit);
+    const scale = 1 + 0.25 * s.difficulty; // harder levels muster bigger fleets
+    for (const [unit, n] of entries(muster.units)) for (let i = 0; i < Math.round(n * scale); i++) addUnits(s, 'machines', muster.system, unit);
     report.events.push(`Omnius musters a fleet at ${getSystem(s, muster.system).name}.`);
   }
 }

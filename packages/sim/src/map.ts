@@ -1,4 +1,4 @@
-import { DIFFICULTIES, FILLER_NAMES, FORTRESS_DEFENSE, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type PerkId, type TechId, type UnitId } from '@jihad/content';
+import { DIFFICULTIES, FILLER_NAMES, START_WORLDS, FORTRESS_DEFENSE, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type PerkId, type TechId, type UnitId } from '@jihad/content';
 import { nextRandom } from './rng';
 import type { GameState, StarSystem } from './types';
 
@@ -39,7 +39,7 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
   for (let i = 0, tries = 0; systems.length < MAP_SIZE && tries < 10000; tries++) {
     const p = { x: 0.04 + rand() * 0.92, y: 0.06 + rand() * 0.88 };
     if (systems.some((o) => dist(o, p) < MIN_DIST)) continue;
-    const owner = p.x < 0.33 ? 'league' : p.x > 0.67 ? 'machines' : 'unallied';
+    const owner = 'unallied'; // assigned below by position, so every map starts with the same counts
     systems.push({
       id: `s${i}`,
       name: FILLER_NAMES[i % FILLER_NAMES.length],
@@ -53,6 +53,12 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
       capital: false,
     });
     i++;
+  }
+
+  const generated = systems.filter((x) => !NAMED_WORLDS.some((w) => w.id === x.id)).sort((a, b) => a.x - b.x);
+  for (const [i, sys] of generated.entries()) {
+    sys.owner = i < START_WORLDS.league ? 'league' : i >= generated.length - START_WORLDS.machines ? 'machines' : 'unallied';
+    sys.defense = sys.owner === 'unallied' ? 3 : 2;
   }
 
   const fleets = STARTING_FLEETS.map((f, i) => ({ id: `f${i + 1}`, ...f, units: { ...f.units }, path: [] }));
