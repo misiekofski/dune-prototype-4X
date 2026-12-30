@@ -73,6 +73,7 @@ export interface TurnReport {
   // Structured data for client animations.
   moves: { fleetId: string; from: string; to: string }[];
   battles: string[]; // system ids
+  laneBattles: [string, string][]; // fleets met head-on between these two systems
   captures: string[]; // system ids
   merged: { from: string; into: string }[]; // idle fleets joined in the same system
   chapterComplete: number | null; // index of the chapter finished this turn

@@ -1,6 +1,6 @@
 import { CHAPTERS, DEEP_MINING_INCOME, DIFFICULTIES, FACTION_NAMES, LASGUN_ATTACK, SERMON_ZEAL, TECHS, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
 import { hasTech } from './commands';
-import { entries, resolveCombat, unitCount } from './combat';
+import { entries, resolveCombat, resolveLaneBattle, unitCount } from './combat';
 import { clampZeal, maybeQueueEvent } from './events';
 import { getSystem } from './graph';
 import type { Fleet, GameState, StarSystem, TurnReport } from './types';
@@ -28,18 +28,11 @@ export function incomeOf(s: GameState, zeal = s.zeal): Record<FactionId, number>
 /** Pure: movement, combat, capture, production, builds, merges, victory, campaign. */
 export function resolveTurn(prev: GameState): { state: GameState; report: TurnReport } {
   const s = structuredClone(prev);
-  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], captures: [], merged: [], chapterComplete: null };
+  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], laneBattles: [], captures: [], merged: [], chapterComplete: null };
   const { events } = report;
   if (s.winner) return { state: s, report: { ...report, events: ['The war is over.'] } };
 
-  for (const f of s.fleets) {
-    for (let hop = fleetSpeed(s, f); hop > 0; hop--) {
-      const next = f.path.shift();
-      if (!next) break;
-      report.moves.push({ fleetId: f.id, from: f.systemId, to: next });
-      f.systemId = next;
-    }
-  }
+  moveFleets(s, report);
 
   const zealBefore = s.zeal;
   for (const sys of s.systems) {
@@ -122,6 +115,42 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
 
   s.turn++;
   return { state: s, report };
+}
+
+/**
+ * Moves every fleet one hop at a time (Foldspace fleets take two hops).
+ * Hostile fleets crossing the same lane in opposite directions in the same hop meet mid-lane and fight.
+ * The side left standing goes on; if both survive, both stay where they started and keep their orders.
+ */
+function moveFleets(s: GameState, report: TurnReport): void {
+  const maxSpeed = Math.max(1, ...s.fleets.map((f) => fleetSpeed(s, f)));
+  for (let step = 0; step < maxSpeed; step++) {
+    const movers = s.fleets.filter((f) => f.path.length && fleetSpeed(s, f) > step);
+    const blocked = new Set<Fleet>();
+    const seen = new Set<string>();
+    for (const f of movers) {
+      const lane = [f.systemId, f.path[0]].sort().join('|');
+      if (seen.has(lane)) continue;
+      seen.add(lane);
+      const inLane = movers.filter((m) => [m.systemId, m.path[0]].sort().join('|') === lane);
+      const ab = inLane.filter((m) => m.systemId === f.systemId);
+      const ba = inLane.filter((m) => m.systemId !== f.systemId);
+      // Only a head-on meeting of different factions; allies sharing a lane pass freely.
+      if (!ba.length || ab.every((a) => ba.every((b) => a.owner === b.owner))) continue;
+      const [a, b] = [getSystem(s, f.systemId), getSystem(s, f.path[0])];
+      resolveLaneBattle(s, inLane, `the ${a.name}–${b.name} lane`, report.events);
+      report.laneBattles.push([a.id, b.id]);
+      const alive = inLane.filter((m) => unitCount(m.units) > 0);
+      if (new Set(alive.map((m) => m.owner)).size > 1) alive.forEach((m) => blocked.add(m)); // stalemate: nobody gets through
+    }
+    s.fleets = s.fleets.filter((f) => unitCount(f.units) > 0);
+    for (const f of movers) {
+      if (blocked.has(f) || unitCount(f.units) === 0) continue;
+      const next = f.path.shift()!;
+      report.moves.push({ fleetId: f.id, from: f.systemId, to: next });
+      f.systemId = next;
+    }
+  }
 }
 
 export function objectiveDone(s: GameState, o: Objective): boolean {

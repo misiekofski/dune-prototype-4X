@@ -284,3 +284,52 @@ describe('zeal', () => {
     expect(() => resolveTurn(s)).not.toThrow();
   });
 });
+
+describe('lane interception', () => {
+  // Two neighbouring worlds with nothing else around: a clean head-on test.
+  const setup = (league: GameState['fleets'][0]['units'], machines: GameState['fleets'][0]['units']) => {
+    const s = newGame(7);
+    const [a, b] = s.lanes.find(([x, y]) => getSystem(s, x).owner === 'league' && getSystem(s, y).owner === 'league')!;
+    getSystem(s, b).defense = getSystem(s, b).maxDefense = 0; // no garrison: only the two fleets fight
+    s.fleets = [
+      { id: 'L', owner: 'league', systemId: a, units: league, path: [b] },
+      { id: 'M', owner: 'machines', systemId: b, units: machines, path: [a] },
+    ];
+    return { s, a, b };
+  };
+
+  it('fleets crossing the same lane in opposite directions fight mid-lane', () => {
+    const { s } = setup({ ballista: 6 }, { robotShip: 1 });
+    const { state, report } = resolveTurn(s);
+    expect(report.laneBattles).toHaveLength(1);
+    expect(report.events.some((e) => e.includes('lane'))).toBe(true);
+    expect(state.fleets.some((f) => f.owner === 'machines')).toBe(false);
+  });
+
+  it('the winner continues to its destination', () => {
+    const { s, b } = setup({ ballista: 6 }, { robotShip: 1 });
+    const { state } = resolveTurn(s);
+    expect(state.fleets.find((f) => f.id === 'L')!.systemId).toBe(b);
+  });
+
+  it('a stalemate stops both fleets where they started, orders kept', () => {
+    // 1 frigate vs 1 interceptor: neither can deal a full hull of damage, so both always survive.
+    const { s, a, b } = setup({ frigate: 1 }, { robotShip: 1 });
+    const { state } = resolveTurn(s);
+    const L = state.fleets.find((f) => f.id === 'L')!;
+    const M = state.fleets.find((f) => f.id === 'M')!;
+    expect(L.systemId).toBe(a);
+    expect(L.path).toEqual([b]);
+    expect(M.systemId).toBe(b);
+    expect(M.path).toEqual([a]);
+  });
+
+  it('fleets of the same faction pass each other freely', () => {
+    const { s, a, b } = setup({ frigate: 1 }, { frigate: 1 });
+    s.fleets[1].owner = 'league';
+    const { state, report } = resolveTurn(s);
+    expect(report.laneBattles).toHaveLength(0);
+    expect(state.fleets.find((f) => f.id === 'L')!.systemId).toBe(b);
+    expect(state.fleets.find((f) => f.id === 'M')!.systemId).toBe(a);
+  });
+});

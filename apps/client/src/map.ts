@@ -449,9 +449,17 @@ export class MapScene extends Phaser.Scene {
     }
     if (moves.length) sfx.whoosh();
 
-    const battles = report.battles ?? [];
+    // Lane interceptions first (they happened mid-move), then battles at worlds.
+    const sysAt = (id: string) => game.systems.find((s) => s.id === id)!;
+    const battles: (() => void)[] = [
+      ...(report.laneBattles ?? []).map(([a, b]) => () => {
+        const [p, q] = [sysAt(a), sysAt(b)];
+        this.battleFx((px(p.x) + px(q.x)) / 2, (py(p.y) + py(q.y)) / 2, 40, 'INTERCEPT');
+      }),
+      ...(report.battles ?? []).map((id) => () => this.battleFx(px(sysAt(id).x), py(sysAt(id).y), radiusOf(sysAt(id)) + 26)),
+    ];
     this.time.delayedCall(moves.length ? MOVE_MS : 0, () => {
-      battles.forEach((id, i) => this.time.delayedCall(i * BATTLE_MS, () => this.battleFx(id)));
+      battles.forEach((fx, i) => this.time.delayedCall(i * BATTLE_MS, fx));
       this.time.delayedCall(battles.length * BATTLE_MS, () => {
         for (const id of report.captures ?? []) this.captureFx(id);
         setBusy(false);
@@ -550,13 +558,9 @@ export class MapScene extends Phaser.Scene {
     });
   }
 
-  private battleFx(systemId: string) {
-    const sys = store.game.systems.find((s) => s.id === systemId)!;
-    const x = px(sys.x);
-    const y = py(sys.y);
-    const r = radiusOf(sys) + 26;
+  private battleFx(x: number, y: number, r: number, title = 'BATTLE') {
     this.cameras.main.shake(250, 0.004);
-    this.floatText(x, y - r - 10, 'BATTLE', '#ffd27a');
+    this.floatText(x, y - r - 10, title, '#ffd27a');
     const involved = [...this.fleets.values()].filter((v) => Phaser.Math.Distance.Between(v.box.x, v.box.y, x, y) < r + 60);
     for (let i = 0; i < 18; i++) {
       this.time.delayedCall(i * 50, () => {

@@ -1,7 +1,7 @@
 import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
-import type { GameState, Units } from './types';
+import type { Fleet, GameState, Units } from './types';
 
 const ROUNDS = 3;
 
@@ -47,10 +47,33 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
   if (sys.defense > 0) add(sys.owner, { garrison: sys.defense });
   for (const f of here) add(f.owner, f.units);
   if (sides.size < 2) return false;
+  const garrisonLeft = fight(s, sides, here, sys.owner, sys.name, events);
+  if (garrisonLeft !== null) sys.defense = garrisonLeft;
+  return true;
+}
 
+/**
+ * Fleets of two factions meeting head-on in a lane. No garrison, no defender bonus.
+ * Mutates the fleets. Returns true if a battle happened.
+ */
+export function resolveLaneBattle(s: GameState, fleets: Fleet[], place: string, events: string[]): boolean {
+  const sides = new Map<FactionId, Units>();
+  for (const f of fleets) {
+    const pool = sides.get(f.owner) ?? {};
+    for (const [id, n] of entries(f.units)) pool[id] = (pool[id] ?? 0) + n;
+    sides.set(f.owner, pool);
+  }
+  if (sides.size < 2) return false;
+  fight(s, sides, fleets, null, place, events);
+  return true;
+}
+
+/** Up to 3 rounds of simultaneous fire; losses come off the fleets. Returns the garrison left (null if none fought). */
+function fight(s: GameState, sides: Map<FactionId, Units>, here: Fleet[], owner: FactionId | null, place: string, events: string[]): number | null {
+  let garrisonLeft: number | null = null;
   const before = new Map([...sides].map(([f, u]) => [f, { ...u }]));
   // Owner first, so attackers always hit the defender before each other.
-  const order = [...sides.keys()].sort((a, b) => Number(b === sys.owner) - Number(a === sys.owner));
+  const order = [...sides.keys()].sort((a, b) => Number(b === owner) - Number(a === owner));
 
   for (let round = 0; round < ROUNDS; round++) {
     const alive = order.filter((f) => unitCount(sides.get(f)!) > 0);
@@ -72,7 +95,7 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
       let loss = n - (pool[id] ?? 0);
       if (loss > 0) lost.push(`${loss}× ${UNITS[id].name}`);
       if (id === 'garrison') {
-        sys.defense = pool.garrison ?? 0;
+        garrisonLeft = pool.garrison ?? 0;
         continue;
       }
       for (const f of here) {
@@ -84,6 +107,6 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
     }
     lossText.push(`${FACTION_NAMES[faction]} lost ${lost.length ? lost.join(', ') : 'nothing'}`);
   }
-  events.push(`Battle at ${sys.name}: ${lossText.join('; ')}.`);
-  return true;
+  events.push(`Battle at ${place}: ${lossText.join('; ')}.`);
+  return garrisonLeft;
 }
