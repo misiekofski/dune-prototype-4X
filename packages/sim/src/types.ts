@@ -1,4 +1,4 @@
-import type { FactionId, HeroId, UnitId, UpgradeId } from '@jihad/content';
+import type { FactionId, HeroId, TechId, UnitId, UpgradeId } from '@jihad/content';
 
 export type Units = Partial<Record<UnitId, number>>;
 
@@ -31,7 +31,11 @@ export interface BuildOrder {
 }
 
 export interface GameState {
-  version: 6;
+  version: 7;
+  difficulty: number; // index into DIFFICULTIES
+  techs: TechId[]; // researched by the League
+  research: TechId | null; // finishes at the end of this turn
+  rerolls: number; // decision swaps left (Second Counsel perk)
   choices: Record<string, number>; // dilemma id -> option picked (for achievements)
   worldsLost: number;
   zeal: number; // 0..100, see ZEAL_BANDS
@@ -59,7 +63,9 @@ export type Command =
   | { type: 'move'; fleetId: string; to: string } // to = current system means stop
   | { type: 'build'; systemId: string; unit: UnitId }
   | { type: 'upgrade'; systemId: string; upgrade: UpgradeId }
-  | { type: 'choose'; eventId: string; option: number };
+  | { type: 'choose'; eventId: string; option: number }
+  | { type: 'research'; tech: TechId }
+  | { type: 'reroll' }; // swap the pending decision for another
 
 export interface TurnReport {
   turn: number;

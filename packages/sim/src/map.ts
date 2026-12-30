@@ -1,4 +1,4 @@
-import { FILLER_NAMES, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type UnitId } from '@jihad/content';
+import { DIFFICULTIES, FILLER_NAMES, FORTRESS_DEFENSE, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type PerkId, type TechId, type UnitId } from '@jihad/content';
 import { nextRandom } from './rng';
 import type { GameState, StarSystem } from './types';
 
@@ -8,7 +8,17 @@ const EXTRA_LANE_NEIGHBORS = 3;
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
+export interface GameOptions {
+  difficulty?: number; // index into DIFFICULTIES
+  perks?: PerkId[]; // Legacy perks owned
+}
+
+const PERK_TECH: Partial<Record<PerkId, TechId>> = { archive_holtzman: 'shields2', archive_industry: 'assembly', archive_faith: 'sermons' };
+
+export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptions = {}): GameState {
+  const perks = new Set(opts.perks ?? []);
+  const difficulty = Math.max(0, Math.min(DIFFICULTIES.length - 1, opts.difficulty ?? 0));
+  const diff = DIFFICULTIES[difficulty];
   const r = { rng: seed | 0 };
   const rand = () => nextRandom(r);
 
@@ -46,6 +56,18 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
   }
 
   const fleets = STARTING_FLEETS.map((f, i) => ({ id: `f${i + 1}`, ...f, units: { ...f.units }, path: [] }));
+  const addTo = (owner: 'league' | 'machines', systemId: string, units: Partial<Record<UnitId, number>>) => {
+    const there = fleets.find((f) => f.owner === owner && f.systemId === systemId);
+    if (there) for (const [id, n] of Object.entries(units)) there.units[id as UnitId] = (there.units[id as UnitId] ?? 0) + n;
+    else fleets.push({ id: `f${fleets.length + 1}`, owner, systemId, units: { ...units }, path: [] });
+  };
+  addTo('machines', 'bela', diff.extraFleet);
+  if (perks.has('veterans')) addTo('league', 'salusa', { frigate: 2 });
+  if (perks.has('fortified')) {
+    const salusa = systems.find((x) => x.id === 'salusa')!;
+    salusa.upgrades.fortress = 1;
+    salusa.defense += FORTRESS_DEFENSE;
+  }
 
   const hero = HEROES.find((h) => h.id === heroId) ?? HEROES[0];
   const fx = hero.effects;
@@ -53,15 +75,16 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
   home.defense += fx.homeDefense ?? 0;
   home.shipyard ||= !!fx.homeShipyard;
   for (const s of systems) if (s.owner === 'league') s.industry += fx.leagueIndustry ?? 0;
-  if (fx.units) {
-    const there = fleets.find((f) => f.owner === 'league' && f.systemId === home.id);
-    if (there) for (const [id, n] of Object.entries(fx.units)) there.units[id as UnitId] = (there.units[id as UnitId] ?? 0) + n;
-    else fleets.push({ id: `f${fleets.length + 1}`, owner: 'league', systemId: home.id, units: { ...fx.units }, path: [] });
-  }
+  if (fx.units) addTo('league', home.id, fx.units);
+  const techs = [...new Set([...(fx.techs ?? []), ...[...perks].flatMap((k) => PERK_TECH[k] ?? [])])];
   for (const s of systems) s.maxDefense = s.defense;
 
   return {
-    version: 6,
+    version: 7,
+    difficulty,
+    techs,
+    research: null,
+    rerolls: perks.has('counsel') ? 1 : 0,
     choices: {},
     worldsLost: 0,
     zeal: Math.min(100, ZEAL_START + (fx.zeal ?? 0)),
@@ -70,7 +93,7 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
     hero: hero.id,
     chapter: 0,
     progress: { built: 0, held: 0 },
-    attackBonus: { league: 1 + (fx.attack ?? 0), machines: 1, unallied: 1 },
+    attackBonus: { league: 1 + (fx.attack ?? 0), machines: diff.machineAttack, unallied: 1 },
     seed,
     rng: r.rng,
     turn: 1,
@@ -78,7 +101,7 @@ export function newGame(seed: number, heroId: HeroId = 'serena'): GameState {
     systems,
     lanes: buildLanes(systems),
     fleets,
-    production: { league: STARTING_PRODUCTION + (fx.production ?? 0), machines: STARTING_PRODUCTION, unallied: 0 },
+    production: { league: STARTING_PRODUCTION + (fx.production ?? 0) + (perks.has('war_chest') ? 10 : 0), machines: STARTING_PRODUCTION, unallied: 0 },
     queue: [],
     projects: [],
     capitals: { league: 'salusa', machines: 'corrin' },

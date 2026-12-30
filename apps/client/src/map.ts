@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
-import { entries, findPath, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { entries, findPath, fleetSpeed, turnsLeft, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
 import { placeAction } from './actioncard';
 import { PLANET_LOOKS, effectCanvases, planetCanvas, shipCanvas, type Look, type ShipId } from './art';
 import { sfx } from './sfx';
@@ -8,6 +8,7 @@ import { cachedOdds, threats } from './advisor';
 import { newCampaign, showChapter, showDecision } from './intro';
 import { PLAYER, busy, command, hero, select, setBusy, store } from './store';
 import { hideTip, showOverlay, showTip, toast } from './ui';
+import { awardLegacy } from './meta';
 
 export const W = 1200;
 export const H = 800;
@@ -157,7 +158,7 @@ export class MapScene extends Phaser.Scene {
     const add = (key: string, cv: HTMLCanvasElement) => this.textures.exists(key) || this.textures.addCanvas(key, cv);
     for (const [key, cv] of Object.entries(effectCanvases())) add(key, cv);
     for (const look of LOOKS) add(`planet-${look}`, planetCanvas(look));
-    for (const id of ['frigate', 'ballista', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
+    for (const id of ['frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
   }
 
   private drawBackground() {
@@ -289,8 +290,10 @@ export class MapScene extends Phaser.Scene {
   /** Lead ship is the heaviest type present, escorts behind in a V. */
   private buildShips(v: FleetView, f: Fleet) {
     v.ships.removeAll(true);
-    const [big, small]: ShipId[] = f.owner === 'league' ? ['ballista', 'frigate'] : ['warship', 'robotShip'];
-    const list: ShipId[] = [...Array(Math.min(f.units[big] ?? 0, 2)).fill(big), ...Array(Math.min(f.units[small] ?? 0, 5)).fill(small)].slice(0, 5);
+    // Heaviest hulls lead; at most 2 of each type so mixed fleets show their mix.
+    const types = entries(f.units).filter(([id, n]) => n > 0 && id !== 'garrison').sort(([a], [b]) => UNITS[b].hull - UNITS[a].hull);
+    const list = types.flatMap(([id, n]) => Array<ShipId>(Math.min(n, 2)).fill(id as ShipId)).slice(0, 5);
+    const big = list[0];
     const slots = [[4, 0], [-14, -12], [-14, 12], [-28, -22], [-28, 22]];
     if (f.owner === 'league') {
       const shield = this.add.image(-8, 0, 'shield').setDisplaySize(76, 62).setTint(0x8fd0ff).setBlendMode(ADD).setAlpha(0.3);
@@ -465,7 +468,9 @@ export class MapScene extends Phaser.Scene {
       const name = hero().name;
       // A rank to beat next time: fast and with few worlds lost.
       const rank = game.turn <= 20 && game.worldsLost <= 3 ? 'Legend of the Jihad' : game.turn <= 28 && game.worldsLost <= 8 ? 'Hero of the League' : 'Veteran of the Jihad';
-      const stats = `<br><br><small>${game.turn} turns · ${game.worldsLost} worlds lost · Zeal ${game.zeal}${won ? ` · Rank: <b>${rank}</b>` : ''}</small>`;
+      const { earned, unlocked } = awardLegacy(game);
+      const stats = `<br><br><small>${game.turn} turns · ${game.worldsLost} worlds lost${won ? ` · <b>${rank}</b>` : ''}</small>` +
+        `<br><b class="legacy">+${earned} ✦ Legacy</b>${unlocked ? `<br><b>🔓 ${unlocked} difficulty unlocked</b>` : ''}`;
       showOverlay(
         won ? 'Victory' : 'Defeat',
         (won
@@ -486,7 +491,7 @@ export class MapScene extends Phaser.Scene {
     for (const t of threats(game)) {
       if (this.knownThreats.has(t.fleetId)) continue;
       this.knownThreats.add(t.fleetId);
-      toast(`⚠ <b>${t.size} machine ships</b> are heading for <b>${game.systems.find((s) => s.id === t.target)?.name}</b>. They arrive in ${t.turns} turn${t.turns > 1 ? 's' : ''}.`, 'bad', 6000);
+      toast(`⚠ <b>${t.size}</b> machines → <b>${game.systems.find((s) => s.id === t.target)?.name}</b> · ${t.turns}⌛`, 'bad', 5000);
     }
     if (Math.random() < 0.3) {
       const taunts = OMNIUS_TAUNTS.filter((t) => t !== this.lastTaunt);
@@ -740,7 +745,7 @@ export class MapScene extends Phaser.Scene {
     this.preview = this.ptr.snap ? findPath(store.game, f.systemId, this.ptr.snap) : null;
     if (this.ptr.snap && this.preview) {
       const odds = cachedOdds(store.game, f, this.ptr.snap);
-      const turns = this.preview.length;
+      const turns = Math.ceil(this.preview.length / fleetSpeed(store.game, f));
       this.tip(
         `<b>${best!.name}</b><br>${turns} turn${turns > 1 ? 's' : ''} · ${odds === null ? 'no enemies' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`}<br><i>Release to send</i>`,
         p,
@@ -811,7 +816,8 @@ export class MapScene extends Phaser.Scene {
     if (this.preview && fleet) {
       const odds = cachedOdds(game, fleet, systemId);
       const oddsText = odds === null ? 'no enemies there' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`;
-      lines.push(`<i>Click to send: ${this.preview.length} turn${this.preview.length > 1 ? 's' : ''}</i> · ${oddsText}`);
+      const turns = Math.ceil(this.preview.length / fleetSpeed(game, fleet));
+      lines.push(`<i>${turns} turn${turns > 1 ? 's' : ''}</i> · ${oddsText}`);
     }
     this.tip(lines.join('<br>'), p);
   }
@@ -824,7 +830,7 @@ export class MapScene extends Phaser.Scene {
       .filter(([, n]) => n > 0)
       .map(([id, n]: [UnitId, number]) => `${n}× ${UNITS[id].name}`)
       .join('<br>');
-    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${f.path.length} turn(s)` : '<b>Click to give orders</b> (or drag it onto a world).') : 'Enemy fleet';
+    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${turnsLeft(store.game, f)} turn(s)` : '<b>Click to give orders</b>') : 'Enemy fleet';
     this.tip(`<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`, p);
   }
 

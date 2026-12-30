@@ -207,3 +207,80 @@ describe('zeal and dilemmas', () => {
     expect(() => applyCommand(s, 'league', { type: 'choose', eventId: 'martyr', option: 0 })).toThrow(); // nothing pending
   });
 });
+
+describe('research', () => {
+  it('costs production, finishes next turn and enforces tier order', () => {
+    let s = newGame(7);
+    s.production.league = 100;
+    expect(() => applyCommand(s, 'league', { type: 'research', tech: 'foldspace' })).toThrow(/Layered Shields/);
+    s = applyCommand(s, 'league', { type: 'research', tech: 'shields2' });
+    expect(s.production.league).toBe(80);
+    expect(() => applyCommand(s, 'league', { type: 'research', tech: 'assembly' })).toThrow(); // one per turn
+    s = resolveTurn(s).state;
+    expect(s.techs).toContain('shields2');
+    expect(s.research).toBeNull();
+    expect(() => applyCommand(s, 'league', { type: 'research', tech: 'foldspace' })).not.toThrow();
+  });
+
+  it('Assembly Lines discounts ships; locked units need their tech', () => {
+    const s = newGame(7);
+    s.production.league = 100;
+    expect(() => applyCommand(s, 'league', { type: 'build', systemId: 'salusa', unit: 'monitor' })).toThrow(/research/);
+    s.techs.push('assembly', 'siege');
+    const after = applyCommand(s, 'league', { type: 'build', systemId: 'salusa', unit: 'ballista' });
+    expect(after.production.league).toBe(100 - 9);
+    expect(() => applyCommand(s, 'league', { type: 'build', systemId: 'salusa', unit: 'monitor' })).not.toThrow();
+  });
+
+  it('Foldspace moves League fleets two lanes per turn', () => {
+    let s = newGame(7);
+    s.techs.push('foldspace');
+    const path = findPath(s, 'salusa', 'corrin')!;
+    s = applyCommand(s, 'league', { type: 'move', fleetId: 'f1', to: 'corrin' });
+    s = resolveTurn(s).state;
+    const f = s.fleets.find((x) => x.id === 'f1');
+    if (f) expect(f.path.length).toBe(path.length - 2); // may have died in battle on arrival; then nothing to check
+  });
+
+  it('Siege Monitors knock down a garrison before combat', () => {
+    const s = newGame(7);
+    const target = getSystem(s, 'harmonthep');
+    s.fleets.push({ id: 'siege', owner: 'league', systemId: 'harmonthep', units: { monitor: 2 }, path: [] });
+    expect(target.defense).toBe(4);
+    const next = resolveTurn(s).state;
+    expect(getSystem(next, 'harmonthep').owner).toBe('league'); // 2 monitors shell 4 defense away, so the world falls without a fight
+  });
+});
+
+describe('meta options', () => {
+  it('difficulty strengthens the machines and perks shape the start', () => {
+    const easy = newGame(7, 'serena');
+    const hard = newGame(7, 'serena', { difficulty: 4, perks: ['war_chest', 'archive_faith', 'counsel', 'fortified'] });
+    const bela = (g: GameState) => g.fleets.find((f) => f.owner === 'machines' && f.systemId === 'bela')!.units.robotShip;
+    expect(bela(hard)! - bela(easy)!).toBe(8);
+    expect(hard.attackBonus.machines).toBeGreaterThan(1);
+    expect(hard.production.league).toBe(easy.production.league + 10);
+    expect(hard.techs).toEqual(['sermons']);
+    expect(hard.rerolls).toBe(1);
+    expect(getSystem(hard, 'salusa').upgrades.fortress).toBe(1);
+  });
+
+  it('Second Counsel swaps the pending decision once', () => {
+    let s = newGame(7, 'xavier', { perks: ['counsel'] });
+    s = resolveTurn(resolveTurn(s).state).state;
+    const first = s.pendingEvent!;
+    s = applyCommand(s, 'league', { type: 'reroll' });
+    expect(s.pendingEvent).not.toBe(first);
+    expect(s.rerolls).toBe(0);
+    expect(() => applyCommand(s, 'league', { type: 'reroll' })).toThrow();
+  });
+});
+
+describe('zeal', () => {
+  it('combat works while Zeal is briefly below 0 mid-turn', () => {
+    const s = newGame(7);
+    s.zeal = -5;
+    s.fleets.push({ id: 'x', owner: 'machines', systemId: 'ginaz', units: { robotShip: 2 }, path: [] });
+    expect(() => resolveTurn(s)).not.toThrow();
+  });
+});

@@ -1,3 +1,3 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`replay > same seed + commands give the same final state 1`] = `"649f90f9"`;
+exports[`replay > same seed + commands give the same final state 1`] = `"9e0b3267"`;

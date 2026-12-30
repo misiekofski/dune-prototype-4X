@@ -1,7 +1,7 @@
 // All setting-specific names live here, so a rename to an original setting is a data change only.
 
 export type FactionId = 'league' | 'machines' | 'unallied';
-export type UnitId = 'frigate' | 'ballista' | 'robotShip' | 'warship' | 'garrison';
+export type UnitId = 'frigate' | 'ballista' | 'monitor' | 'ram' | 'robotShip' | 'warship' | 'garrison';
 
 export const FACTION_NAMES: Record<FactionId, string> = {
   league: 'League of Nobles',
@@ -16,11 +16,15 @@ export interface UnitDef {
   hull: number;
   cost: number;
   tags: readonly string[];
+  tech?: TechId; // must be researched before it can be built
+  siege?: number; // garrison points knocked down per turn at a hostile world, before combat
 }
 
 export const UNITS: Record<UnitId, UnitDef> = {
   frigate: { name: 'Javelin Frigate', faction: 'league', attack: 2, hull: 4, cost: 4, tags: ['shielded'] },
   ballista: { name: 'Ballista Battleship', faction: 'league', attack: 6, hull: 14, cost: 12, tags: ['shielded'] },
+  monitor: { name: 'Siege Monitor', faction: 'league', attack: 1, hull: 8, cost: 7, tags: ['shielded'], tech: 'siege', siege: 2 },
+  ram: { name: 'Zealot Ram', faction: 'league', attack: 5, hull: 3, cost: 5, tags: [], tech: 'zealots' },
   robotShip: { name: 'Robot Interceptor', faction: 'machines', attack: 3, hull: 3, cost: 3, tags: ['robotic'] },
   warship: { name: 'Machine Warship', faction: 'machines', attack: 7, hull: 10, cost: 10, tags: ['robotic'] },
   garrison: { name: 'Garrison', faction: null, attack: 1, hull: 5, cost: 0, tags: [] },
@@ -82,6 +86,8 @@ export const FORTRESS_DEFENSE = 3;
 export const UNIT_BLURBS: Record<UnitId, string> = {
   frigate: 'Fast shielded escort. Cheap, brave, expendable.',
   ballista: 'Heavy League battleship. Holtzman shields shrug off machine fire.',
+  monitor: 'Slow gun platform. Knocks 2 defense off an enemy world every turn.',
+  ram: 'Fanatic crews, no shields. Hits hard, dies fast.',
   robotShip: 'Swarming drone. Weak alone, deadly in numbers.',
   warship: 'Omnius line ship. Cold, precise, relentless.',
   garrison: 'Planetary defense.',
@@ -114,7 +120,7 @@ export const PROLOGUE: { title: string; text: string }[] = [
   },
 ];
 
-export type HeroId = 'serena' | 'xavier' | 'vorian' | 'norma';
+export type HeroId = 'serena' | 'xavier' | 'vorian' | 'norma' | 'iblis';
 
 export interface HeroEffects {
   production?: number; // extra starting production
@@ -124,6 +130,7 @@ export interface HeroEffects {
   leagueIndustry?: number; // added to every starting League world
   attack?: number; // League damage multiplier bonus, e.g. 0.15 = +15%
   zeal?: number; // extra starting Zeal
+  techs?: TechId[]; // researched from the start
 }
 
 export interface Hero {
@@ -137,6 +144,7 @@ export interface Hero {
   bonus: string;
   effects: HeroEffects;
   quotes: string[];
+  perk?: PerkId; // locked until this Legacy perk is bought
 }
 
 // Homeworld choices for Xavier and Vorian are game liberties, not canon.
@@ -189,7 +197,97 @@ export const HEROES: Hero[] = [
     effects: { homeShipyard: true, leagueIndustry: 1 },
     quotes: ['The mathematics favor us now.', 'Efficiency is not only a machine virtue.', 'One more world. One more variable solved.'],
   },
+  {
+    id: 'iblis',
+    name: 'Iblis Ginjo',
+    title: 'Grand Patriarch',
+    home: 'salusa',
+    color: '#ff9a5c',
+    sigil: 'I',
+    story: 'A former slave overseer who now commands the crowds of the Jihad. Where Serena inspires, Iblis organizes, and the faithful march in step.',
+    bonus: '+20 Zeal. Starts with Sermons and Zealot Rams researched.',
+    effects: { zeal: 20, techs: ['sermons', 'zealots'] },
+    quotes: ['The crowd is a weapon. I only aim it.', 'Faith wins wars that ships cannot.', 'Let the machines count. We will pray.'],
+    perk: 'iblis',
+  },
 ];
+
+// ---- Research ----
+
+export type TechId = 'shields2' | 'foldspace' | 'lasgun' | 'assembly' | 'siege' | 'deepmining' | 'sermons' | 'zealots' | 'crusade';
+export type Branch = 'Holtzman' | 'Industry' | 'Faith';
+
+export interface Tech {
+  id: TechId;
+  branch: Branch;
+  tier: number; // 1..3; tier n needs tier n-1 of the same branch
+  name: string;
+  icon: string;
+  cost: number;
+  desc: string;
+}
+
+// Effects are implemented in the sim, keyed by id.
+export const TECHS: Tech[] = [
+  { id: 'shields2', branch: 'Holtzman', tier: 1, icon: '◎', name: 'Layered Shields', cost: 20, desc: 'Machine weapons do 50% less damage to shielded ships (was 40%).' },
+  { id: 'foldspace', branch: 'Holtzman', tier: 2, icon: '⟿', name: 'Foldspace Jumps', cost: 35, desc: 'League fleets move 2 lanes per turn.' },
+  { id: 'lasgun', branch: 'Holtzman', tier: 3, icon: '✷', name: 'Lasguns', cost: 55, desc: '+15% League damage.' },
+  { id: 'assembly', branch: 'Industry', tier: 1, icon: '⚒', name: 'Assembly Lines', cost: 20, desc: 'Ships cost 25% less.' },
+  { id: 'siege', branch: 'Industry', tier: 2, icon: '⛫', name: 'Siege Monitors', cost: 35, desc: 'Unlocks the Siege Monitor: knocks 2 defense off enemy worlds each turn.' },
+  { id: 'deepmining', branch: 'Industry', tier: 3, icon: '⛏', name: 'Deep Core Mining', cost: 55, desc: '+25% production income.' },
+  { id: 'sermons', branch: 'Faith', tier: 1, icon: '☩', name: 'Sermons', cost: 20, desc: '+3 Zeal for every world captured.' },
+  { id: 'zealots', branch: 'Faith', tier: 2, icon: '♆', name: 'Zealot Rams', cost: 35, desc: 'Unlocks the Zealot Ram: high attack, no shields.' },
+  { id: 'crusade', branch: 'Faith', tier: 3, icon: '☀', name: 'Eternal Crusade', cost: 55, desc: 'Fanatical Zeal no longer costs production.' },
+];
+export const SHIELD_MOD = 0.6; // machine damage vs shielded ships
+export const SHIELD_MOD_LAYERED = 0.5;
+export const ASSEMBLY_DISCOUNT = 0.75;
+export const DEEP_MINING_INCOME = 1.25;
+export const LASGUN_ATTACK = 0.15;
+export const SERMON_ZEAL = 3;
+
+// ---- Difficulty ladder (winning at a level unlocks the next) ----
+
+export interface Difficulty {
+  name: string;
+  machineIncome: number; // multiplier on machine production
+  machineAttack: number; // machine damage multiplier
+  extraFleet: Partial<Record<UnitId, number>>; // added at Bela Tegeuse
+  legacy: number; // Legacy multiplier
+}
+
+export const DIFFICULTIES: Difficulty[] = [
+  { name: 'Recruit', machineIncome: 1, machineAttack: 1, extraFleet: {}, legacy: 1 },
+  { name: 'Veteran', machineIncome: 1.25, machineAttack: 1.05, extraFleet: { robotShip: 3 }, legacy: 1.5 },
+  { name: 'Commander', machineIncome: 1.5, machineAttack: 1.1, extraFleet: { robotShip: 4, warship: 1 }, legacy: 2 },
+  { name: 'Primero', machineIncome: 1.8, machineAttack: 1.25, extraFleet: { robotShip: 6, warship: 2 }, legacy: 2.5 },
+  { name: 'Jihad', machineIncome: 2.2, machineAttack: 1.4, extraFleet: { robotShip: 8, warship: 3 }, legacy: 3 },
+];
+
+// ---- Legacy perks (bought between campaigns, kept forever) ----
+
+export type PerkId = 'war_chest' | 'veterans' | 'fortified' | 'archive_holtzman' | 'archive_industry' | 'archive_faith' | 'counsel' | 'iblis';
+
+export interface Perk {
+  id: PerkId;
+  icon: string;
+  name: string;
+  cost: number;
+  desc: string;
+}
+
+export const PERKS: Perk[] = [
+  { id: 'war_chest', icon: '◆', name: 'War Chest', cost: 3, desc: '+10 starting production.' },
+  { id: 'veterans', icon: '⚔', name: 'Veteran Crews', cost: 4, desc: '+2 Javelin Frigates at the start.' },
+  { id: 'fortified', icon: '⛨', name: 'Walls of Salusa', cost: 4, desc: 'Salusa Secundus starts with a Shield Fortress.' },
+  { id: 'counsel', icon: '⟲', name: 'Second Counsel', cost: 5, desc: 'Once per campaign, swap a decision for another.' },
+  { id: 'archive_holtzman', icon: '◎', name: 'Holtzman Archive', cost: 6, desc: 'Start with Layered Shields.' },
+  { id: 'archive_industry', icon: '⚒', name: 'Industry Archive', cost: 6, desc: 'Start with Assembly Lines.' },
+  { id: 'archive_faith', icon: '☩', name: 'Faith Archive', cost: 6, desc: 'Start with Sermons.' },
+  { id: 'iblis', icon: 'I', name: 'Iblis Ginjo', cost: 8, desc: 'Unlock a fifth hero.' },
+];
+// Legacy earned per campaign = (chapters completed + win bonus) x difficulty multiplier.
+export const LEGACY_WIN_BONUS = 5;
 
 // ---- Campaign ----
 
@@ -279,7 +377,8 @@ export const ZEAL_BANDS = [
   { min: 75, name: 'Fervent', income: 1, attack: 1.2, text: 'Holy fire: +20% damage.' },
   { min: 90, name: 'Fanatical', income: 0.85, attack: 1.3, text: '+30% damage, but purges cost 15% production.' },
 ] as const;
-export const zealBand = (zeal: number) => [...ZEAL_BANDS].reverse().find((b) => zeal >= b.min)!;
+// Zeal can dip below 0 mid-turn (several worlds lost before the clamp), so fall back to the lowest band.
+export const zealBand = (zeal: number) => [...ZEAL_BANDS].reverse().find((b) => zeal >= b.min) ?? ZEAL_BANDS[0];
 export const ZEAL_ON_CAPTURE = { machines: 6, unallied: 3 }; // by previous owner
 export const ZEAL_ON_LOSS = -6;
 

@@ -1,6 +1,6 @@
 // The hero-advisor: reads the game state and says, in one sentence, what to do next.
 import { CHAPTERS, UNITS, type Objective } from '@jihad/content';
-import { battleOdds, findPath, objectiveDone, unitCount, upgradeCost, type Fleet, type GameState } from '@jihad/sim';
+import { battleOdds, findPath, fleetSpeed, objectiveDone, turnsLeft, unitCount, upgradeCost, type Fleet, type GameState } from '@jihad/sim';
 import { PLAYER } from './store';
 
 export interface Advice {
@@ -17,7 +17,7 @@ export interface Threat {
 
 const nameOf = (g: GameState, id: string) => g.systems.find((s) => s.id === id)?.name ?? id;
 const pct = (p: number) => `${Math.round(p * 100)}%`;
-const turnsText = (n: number) => `${n} turn${n === 1 ? '' : 's'}`;
+const turnsText = (n: number) => `${n}⌛`;
 const leagueShipsAt = (g: GameState, id: string) =>
   g.fleets.filter((f) => f.owner === PLAYER && f.systemId === id).reduce((a, f) => a + unitCount(f.units), 0);
 
@@ -33,7 +33,7 @@ export function threats(g: GameState): Threat[] {
 export function objectiveLine(g: GameState, o: Objective): { text: string; done: boolean } {
   const done = objectiveDone(g, o);
   if (o.kind === 'capture') return { text: `Capture ${nameOf(g, o.system)}`, done };
-  if (o.kind === 'hold') return { text: `Hold ${o.systems.map((id) => nameOf(g, id)).join(' and ')} for ${o.turns} turns (${g.progress.held}/${o.turns})`, done };
+  if (o.kind === 'hold') return { text: `Hold ${o.systems.map((id) => nameOf(g, id)).join(' + ')} (${g.progress.held}/${o.turns} turns)`, done };
   return { text: `Build ${o.count} ships (${Math.min(g.progress.built, o.count)}/${o.count})`, done };
 }
 
@@ -53,14 +53,14 @@ export function advise(g: GameState, selectedFleet: string | null): Advice {
   // Production piles up unnoticed while we wait on fleets: say so on every "press End turn" advice.
   const yard = g.systems.find((s) => s.owner === PLAYER && s.shipyard);
   if (a.endTurn && yard && g.production.league >= 2 * UNITS.ballista.cost) {
-    return { ...a, text: `${a.text} We also have ${g.production.league} production idle: build ships at ${yard.name} first.` };
+    return { ...a, text: `${a.text} ◆${g.production.league} unspent: build at ${yard.name}.` };
   }
   return a;
 }
 
 function adviseCore(g: GameState, selectedFleet: string | null): Advice {
   if (g.winner) return { text: g.winner === PLAYER ? 'We have won. Humanity is free.' : 'All is lost.' };
-  if (g.pendingEvent) return { text: 'A decision awaits our answer. Choose before we end the turn.' };
+  if (g.pendingEvent) return { text: 'A decision awaits.' };
   const ch = CHAPTERS[g.chapter];
   const idle = g.fleets.filter((f) => f.owner === PLAYER && !f.path.length);
   const yards = g.systems.filter((s) => s.owner === PLAYER && s.shipyard).map((s) => s.name);
@@ -74,9 +74,15 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
       const fortCost = upgradeCost(sys, 'fortress');
       const canFortify = fortCost !== null && g.production.league >= fortCost && !g.projects.some((p) => p.systemId === sys.id);
       return {
-        text: `Warning: ${t.size} machine ships will hit ${sys.name} in ${turnsText(t.turns)}. ${here ? `Only ${here} of our ships are there.` : 'It is undefended!'} Send a fleet there${canFortify ? `, or build a Shield Fortress on ${sys.name} (+3 defense)` : ''}.`,
+        text: `⚠ ${t.size} machines hit ${sys.name} in ${turnsText(t.turns)}${here ? ` (we have ${here})` : ''}. Send a fleet${canFortify ? ' or fortify it' : ''}.`,
       };
     }
+  }
+
+  // Omnius hunts an empty capital once it starts raiding: say so before it happens.
+  const raiding = ch && ch.ai !== 'passive' && ch.ai !== 'defend';
+  if ((raiding || !ch) && leagueShipsAt(g, g.capitals.league) === 0 && !g.fleets.some((f) => f.owner === PLAYER && f.path.at(-1) === g.capitals.league)) {
+    return { text: `⚠ ${nameOf(g, g.capitals.league)} is unguarded. Omnius strikes empty capitals: keep a fleet there.` };
   }
 
   if (!ch) return { text: 'Finish the war: capture Corrin.' };
@@ -87,7 +93,7 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
     if (o.kind === 'capture') {
       const target = nameOf(g, o.system);
       const enRoute = g.fleets.find((f) => f.owner === PLAYER && f.path.at(-1) === o.system);
-      if (enRoute) return { text: `Our fleet is on its way to ${target}, arriving in ${turnsText(enRoute.path.length)}. Press End turn.`, endTurn: true };
+      if (enRoute) return { text: `Fleet reaches ${target} in ${turnsText(turnsLeft(g, enRoute))}. End turn.`, endTurn: true };
 
       const guarding = new Set(threats(g).filter((t) => t.turns <= 2).map((t) => t.target));
       const options = idle
@@ -97,27 +103,27 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
         .sort((a, b) => b.odds - a.odds || a.path!.length - b.path!.length);
       const best = options[0];
       if (g.chapter === 0) {
-        if (!selectedFleet) return { text: `Click your ships beside Salusa Secundus to give them orders (or press N).` };
-        return { text: `Orders mode: now click ${target} to send the fleet. Win chance: ${pct(best?.odds ?? 0)}. Then press End turn.` };
+        if (!selectedFleet) return { text: `Click your ships at Salusa Secundus (or press N).` };
+        return { text: `Now click ${target} (${pct(best?.odds ?? 0)} win). Then End turn.` };
       }
       if (best && best.odds >= 0.6) {
-        return { text: `Send the fleet at ${nameOf(g, best.f.systemId)} to ${target}: ${turnsText(best.path!.length)}, ${pct(best.odds)} win chance.` };
+        return { text: `Send the ${nameOf(g, best.f.systemId)} fleet to ${target}: ${turnsText(Math.ceil(best.path!.length / fleetSpeed(g, best.f)))}, ${pct(best.odds)} win.` };
       }
       return {
-        text: `${target} is too strong for any single fleet (best chance ${pct(best?.odds ?? 0)}). Build ships at ${yards.join(' or ') || 'a shipyard'} and gather fleets in one system: idle fleets there merge into one.`,
+        text: `${target} is too strong (best ${pct(best?.odds ?? 0)}). Build ships and merge fleets in one system.`,
       };
     }
     if (o.kind === 'build') {
       const queued = g.queue.filter((b) => b.faction === PLAYER).length;
       if (g.progress.built + queued >= o.count) continue; // enough queued: advise on the next objective
       if (g.production.league >= UNITS.frigate.cost && yards.length) {
-        return { text: `Click a shipyard world (${yards.join(', ')}) and build ships. You have ${g.production.league} production.` };
+        return { text: `Build ships at ${yards.join(' or ')}.` };
       }
     }
     if (o.kind === 'hold') {
       const weak = o.systems.find((id) => leagueShipsAt(g, id) === 0);
-      if (weak) return { text: `Station a fleet at ${nameOf(g, weak)}. We must hold it for ${o.turns} turns while the machines raid.` };
-      return { text: `Both worlds are guarded. Press End turn and watch for red routes: they show where the machines will strike.`, endTurn: true };
+      if (weak) return { text: `Station a fleet at ${nameOf(g, weak)}.` };
+      return { text: `Both worlds guarded. End turn, watch the red routes.`, endTurn: true };
     }
   }
 
@@ -128,9 +134,10 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
     .filter((x) => x.cost !== null && x.cost <= g.production.league)
     .sort((a, b) => a.cost! - b.cost! || b.s.industry - a.s.industry)[0];
   if (factorySite && g.turn % 2 === 0) {
-    return { text: `Invest in ${factorySite.s.name}: an Industrial Complex (${factorySite.cost} production) adds +2 industry every turn. Click the world to develop it.` };
+    return { text: `Build an Industrial Complex at ${factorySite.s.name} (◆${factorySite.cost}, +2/turn).` };
   }
-  if (g.production.league >= UNITS.ballista.cost && yards.length) return { text: `We have ${g.production.league} production. Build ships at ${yards[0]} before the next fight.` };
-  if (idle.length && !selectedFleet) return { text: `${idle.length} fleet(s) have no orders. Press N to cycle through them, or End turn to wait.`, endTurn: true };
-  return { text: 'All orders given. Press End turn.', endTurn: true };
+  if (!g.research && g.production.league >= 15 && g.techs.length < 2) return { text: 'Pick a research below: new ships and bonuses.' };
+  if (g.production.league >= UNITS.ballista.cost && yards.length) return { text: `◆${g.production.league} unspent. Build ships at ${yards[0]}.` };
+  if (idle.length && !selectedFleet) return { text: `${idle.length} fleet(s) idle. N to cycle, or End turn.`, endTurn: true };
+  return { text: 'All orders given. End turn.', endTurn: true };
 }

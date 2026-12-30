@@ -4,7 +4,7 @@ import { introOpen, newCampaign, showDecision } from './intro';
 import { H, MapScene, W } from './map';
 import { renderPanel } from './panel';
 import { renderAction } from './actioncard';
-import { checkMeta } from './meta';
+import { awardLegacy, checkMeta } from './meta';
 import { endTurn, hadSave, nextIdleFleet, select, store, subscribe } from './store';
 
 let game: Phaser.Game | null = null;
@@ -65,7 +65,10 @@ addEventListener('keydown', (e) => {
   }
 });
 
-if (hadSave) checkMeta(store.game); // a fresh visit has only a placeholder game until a hero is chosen
+if (hadSave) {
+  checkMeta(store.game);
+  awardLegacy(store.game); // a campaign that ended before the tab closed still pays out (once)
+} // a fresh visit has only a placeholder game until a hero is chosen
 renderPanel();
 if (!hadSave) newCampaign(false);
 else showDecision(); // resume an unanswered dilemma from the save

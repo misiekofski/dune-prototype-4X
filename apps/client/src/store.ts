@@ -1,6 +1,7 @@
 import { planMachines } from '@jihad/ai';
 import { HEROES, type HeroId } from '@jihad/content';
 import { applyCommand, newGame, resolveTurn, validate, type Command, type GameState, type TurnReport } from '@jihad/sim';
+import { ownedPerks } from './meta';
 import { sfx } from './sfx';
 
 export const PLAYER = 'league' as const;
@@ -85,8 +86,8 @@ export function nextIdleFleet() {
   select(next.systemId, next.id);
 }
 
-export function restart(hero: HeroId = store.game.hero) {
-  Object.assign(store, fresh(hero));
+export function restart(hero: HeroId = store.game.hero, difficulty = store.game.difficulty) {
+  Object.assign(store, fresh(hero, difficulty));
   changed();
 }
 
@@ -98,15 +99,15 @@ function withMachineOrders(game: GameState): GameState {
   return game;
 }
 
-function fresh(hero?: HeroId): Store {
-  const game = withMachineOrders(newGame((Math.random() * 2 ** 32) >>> 0, hero));
+function fresh(hero?: HeroId, difficulty = 0): Store {
+  const game = withMachineOrders(newGame((Math.random() * 2 ** 32) >>> 0, hero, { difficulty, perks: ownedPerks() }));
   return { game, report: null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
 }
 
 function load(): Store | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    if (data?.game?.version !== 6) return null; // older saves are dropped
+    if (data?.game?.version !== 7) return null; // older saves are dropped
     return { game: data.game, report: data.report ?? null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
   } catch {
     return null;

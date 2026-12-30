@@ -1,7 +1,7 @@
 // Floating card next to the selected world: everything you can do there, one click away.
 // Normal mode: left-click a world = this card. Orders mode (a fleet selected) hides it; see renderOrders.
-import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, UNITS, UPGRADES, type UnitId, type UpgradeId } from '@jihad/content';
-import { unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
+import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, UNITS, UNIT_BLURBS, UPGRADES, type UnitId, type UpgradeId } from '@jihad/content';
+import { hasTech, unitCost, unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
 import { shipUrl, type ShipId } from './art';
 import { sfx } from './sfx';
 import { PLAYER, command, select, store } from './store';
@@ -12,7 +12,9 @@ const BUILDABLE = (Object.keys(UNITS) as UnitId[]).filter((id) => UNITS[id].fact
 let hasContent = false;
 let lastSystem: string | null = null;
 
-const leadShip = (f: Fleet): ShipId => (f.owner === 'league' ? ((f.units.ballista ?? 0) > 0 ? 'ballista' : 'frigate') : (f.units.warship ?? 0) > 0 ? 'warship' : 'robotShip');
+/** Heaviest hull present: the ship that represents the fleet. */
+const leadShip = (f: Fleet): ShipId =>
+  (Object.keys(f.units) as UnitId[]).filter((id) => (f.units[id] ?? 0) > 0 && id !== 'garrison').sort((a, b) => UNITS[b].hull - UNITS[a].hull)[0] as ShipId;
 
 function upgradeGain(u: UpgradeId): string {
   return u === 'factory' ? `+${FACTORY_INDUSTRY} industry/turn` : u === 'fortress' ? `+${FORTRESS_DEFENSE} defense` : 'Build ships here';
@@ -25,7 +27,7 @@ function renderOrders(): boolean {
   const f = store.game.fleets.find((x) => x.id === store.selectedFleet && x.owner === PLAYER);
   orders.hidden = !f;
   if (f) {
-    orders.innerHTML = `<img src="${shipUrl(leadShip(f))}" alt=""><span><b>Orders: ${unitCount(f.units)} ships</b>Click a destination world · right-click or drag also work</span><button data-ac="cancel">Cancel <kbd>Esc</kbd></button>`;
+    orders.innerHTML = `<img src="${shipUrl(leadShip(f))}" alt=""><span><b>${unitCount(f.units)} ships</b>Pick a destination</span><button data-ac="cancel">Cancel <kbd>Esc</kbd></button>`;
   }
   return !!f;
 }
@@ -54,7 +56,7 @@ export function renderAction() {
 
   // Your fleets here: click one to give it orders (enters orders mode, this card closes).
   if (myFleets.length) {
-    parts.push(`<div class="ac-label">Fleets · click to give orders</div><div class="ac-row">${myFleets
+    parts.push(`<div class="ac-label">Fleets</div><div class="ac-row">${myFleets
       .map(
         (f) => `<button class="ac-fleet" data-ac="fleet" data-id="${f.id}" title="Give orders">
           <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>${f.path.length ? '<small>moving</small>' : ''}
@@ -66,10 +68,12 @@ export function renderAction() {
   // 3. Build ships (own shipyard).
   if (mine && sys.shipyard) {
     const queued = game.queue.filter((b) => b.systemId === sys.id && b.faction === PLAYER).length;
-    parts.push(`<div class="ac-label">Shipyard${queued ? ` · ${queued} in production` : ''}</div><div class="ac-row">${BUILDABLE.map((id) => {
+    const ships = BUILDABLE.filter((id) => !UNITS[id].tech || hasTech(game, UNITS[id].tech!));
+    parts.push(`<div class="ac-label">Build${queued ? ` · ${queued} queued` : ''}</div><div class="ac-row">${ships.map((id) => {
       const u = UNITS[id];
-      return `<button class="ac-build" data-ac="build" data-id="${id}" ${game.production.league < u.cost ? 'disabled' : ''} title="${u.name}: ${u.attack} attack, ${u.hull} hull">
-        <img src="${shipUrl(id)}" alt=""><span>${u.name.split(' ')[0]}</span><small>Cost ${u.cost}</small>
+      const cost = unitCost(game, PLAYER, id);
+      return `<button class="ac-build" data-ac="build" data-id="${id}" ${game.production.league < cost ? 'disabled' : ''} title="${u.name}: ⚔${u.attack} ⛨${u.hull}${u.tags.includes('shielded') ? ' · shielded' : ''}&#10;${UNIT_BLURBS[id]}">
+        <img src="${shipUrl(id)}" alt=""><span>${u.name.split(' ').at(-1)}</span><small>◆${cost}</small>
       </button>`;
     }).join('')}</div>`);
   }
@@ -77,14 +81,14 @@ export function renderAction() {
   // 4. Develop the world.
   if (mine) {
     const project = game.projects.find((p) => p.systemId === sys.id);
-    parts.push(`<div class="ac-label">Develop${project ? ` · building ${UPGRADES[project.upgrade].name}` : ''}</div><div class="ac-row">${(Object.keys(UPGRADES) as UpgradeId[])
+    parts.push(`<div class="ac-label">Develop${project ? ` · ${UPGRADES[project.upgrade].name.split(' ').at(-1)} next turn` : ''}</div><div class="ac-row">${(Object.keys(UPGRADES) as UpgradeId[])
       .map((u) => {
         const cost = upgradeCost(sys, u);
         const lvl = upgradeLevel(sys, u);
         const max = UPGRADES[u].costs.length;
         const disabled = cost === null || !!project || game.production.league < cost;
         return `<button class="ac-up" data-ac="upgrade" data-id="${u}" ${disabled ? 'disabled' : ''} title="${UPGRADES[u].name} (level ${lvl}/${max}): ${upgradeGain(u)}">
-          <span class="ac-icon">${UP_ICON[u]}</span><span>${UPGRADES[u].name.split(' ').at(-1)}</span><small>${cost === null ? 'Max' : `Cost ${cost}`}</small>
+          <span class="ac-icon">${UP_ICON[u]}</span><span>${UPGRADES[u].name.split(' ').at(-1)}</span><small>${cost === null ? 'Max' : `◆${cost}`}</small>
         </button>`;
       })
       .join('')}</div>`);
@@ -92,7 +96,7 @@ export function renderAction() {
 
   // Not ours: say how to attack.
   if (!mine) {
-    parts.push(`<p class="ac-hint">${enemyShips ? `${enemyShips} enemy ships here. ` : ''}Click one of your fleets, then click this world to attack.</p>`);
+    parts.push(`<p class="ac-hint">${enemyShips ? `⚠ ${enemyShips} enemy ships. ` : ''}Send a fleet here to attack.</p>`);
   }
 
   card.innerHTML = `<div class="ac-head">

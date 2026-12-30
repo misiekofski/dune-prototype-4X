@@ -1,5 +1,5 @@
-import { EVENTS, UNITS, UPGRADES, type FactionId, type UpgradeId } from '@jihad/content';
-import { applyEffects } from './events';
+import { ASSEMBLY_DISCOUNT, EVENTS, TECHS, UNITS, UPGRADES, type FactionId, type TechId, type UnitId, type UpgradeId } from '@jihad/content';
+import { applyEffects, rerollEvent } from './events';
 import { findPath } from './graph';
 import type { Command, GameState, StarSystem } from './types';
 
@@ -9,6 +9,23 @@ export const upgradeLevel = (sys: StarSystem, u: UpgradeId) => (u === 'shipyard'
 /** Price of the next level, or null if maxed. */
 export function upgradeCost(sys: StarSystem, u: UpgradeId): number | null {
   return UPGRADES[u]?.costs[upgradeLevel(sys, u)] ?? null;
+}
+
+export const hasTech = (s: GameState, t: TechId) => s.techs.includes(t);
+
+/** Production price of a unit for this faction, after research discounts. */
+export const unitCost = (s: GameState, faction: FactionId, u: UnitId) =>
+  faction === 'league' && hasTech(s, 'assembly') ? Math.floor(UNITS[u].cost * ASSEMBLY_DISCOUNT) : UNITS[u].cost;
+
+/** Why this tech cannot be researched now, or null if it can. */
+export function techBlocked(s: GameState, t: TechId): string | null {
+  const def = TECHS.find((x) => x.id === t);
+  if (!def) return 'Unknown research.';
+  if (hasTech(s, t)) return 'Already researched.';
+  if (s.research) return 'Already researching this turn.';
+  const prev = TECHS.find((x) => x.branch === def.branch && x.tier === def.tier - 1);
+  if (prev && !hasTech(s, prev.id)) return `Needs ${prev.name} first.`;
+  return s.production.league >= def.cost ? null : 'Not enough production.';
 }
 
 /** Returns an error message, or null if the command is legal for this faction. */
@@ -26,7 +43,8 @@ export function validate(s: GameState, faction: FactionId, cmd: Command): string
       const def = UNITS[cmd.unit];
       if (!sys || sys.owner !== faction || !sys.shipyard) return 'Needs one of your shipyards.';
       if (!def || def.faction !== faction) return 'Unknown unit.';
-      return s.production[faction] >= def.cost ? null : 'Not enough production.';
+      if (def.tech && !hasTech(s, def.tech)) return 'Needs research first.';
+      return s.production[faction] >= unitCost(s, faction, cmd.unit) ? null : 'Not enough production.';
     }
     case 'upgrade': {
       const sys = s.systems.find((x) => x.id === cmd.systemId);
@@ -42,6 +60,10 @@ export function validate(s: GameState, faction: FactionId, cmd: Command): string
       const ev = EVENTS.find((e) => e.id === cmd.eventId);
       return ev && Number.isInteger(cmd.option) && ev.options[cmd.option] ? null : 'Unknown choice.';
     }
+    case 'research':
+      return faction === 'league' ? techBlocked(s, cmd.tech) : 'Only the League researches.';
+    case 'reroll':
+      return faction === 'league' && s.pendingEvent && s.rerolls > 0 ? null : 'No counsel left.';
     default:
       return 'Unknown command.';
   }
@@ -55,11 +77,17 @@ export function applyCommand(prev: GameState, faction: FactionId, cmd: Command):
     const f = s.fleets.find((x) => x.id === cmd.fleetId)!;
     f.path = findPath(s, f.systemId, cmd.to)!;
   } else if (cmd.type === 'build') {
-    s.production[faction] -= UNITS[cmd.unit].cost;
+    s.production[faction] -= unitCost(s, faction, cmd.unit);
     s.queue.push({ faction, systemId: cmd.systemId, unit: cmd.unit });
   } else if (cmd.type === 'upgrade') {
     s.production[faction] -= upgradeCost(s.systems.find((x) => x.id === cmd.systemId)!, cmd.upgrade)!;
     s.projects.push({ faction, systemId: cmd.systemId, upgrade: cmd.upgrade });
+  } else if (cmd.type === 'research') {
+    s.production.league -= TECHS.find((t) => t.id === cmd.tech)!.cost;
+    s.research = cmd.tech;
+  } else if (cmd.type === 'reroll') {
+    s.rerolls--;
+    rerollEvent(s);
   } else {
     applyEffects(s, EVENTS.find((e) => e.id === cmd.eventId)!.options[cmd.option].effects);
     s.choices[cmd.eventId] = cmd.option;

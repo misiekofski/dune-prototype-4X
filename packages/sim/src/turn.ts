@@ -1,4 +1,5 @@
-import { CHAPTERS, FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
+import { CHAPTERS, DEEP_MINING_INCOME, DIFFICULTIES, FACTION_NAMES, LASGUN_ATTACK, SERMON_ZEAL, TECHS, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
+import { hasTech } from './commands';
 import { entries, resolveCombat, unitCount } from './combat';
 import { clampZeal, maybeQueueEvent } from './events';
 import { getSystem } from './graph';
@@ -8,6 +9,22 @@ let builtThisTurn = 0; // set by the build step, read by advanceCampaign in the 
 
 const PLAYER: FactionId = 'league';
 
+/** Lanes a fleet crosses per turn. */
+export const fleetSpeed = (s: GameState, f: Fleet) => (f.owner === PLAYER && hasTech(s, 'foldspace') ? 2 : 1);
+/** Turns until a fleet reaches the end of its path. */
+export const turnsLeft = (s: GameState, f: Fleet) => Math.ceil(f.path.length / fleetSpeed(s, f));
+
+/** Production each faction gains at the end of this turn, after Zeal, research and difficulty. */
+export function incomeOf(s: GameState, zeal = s.zeal): Record<FactionId, number> {
+  const income: Record<FactionId, number> = { league: 0, machines: 0, unallied: 0 };
+  for (const sys of s.systems) income[sys.owner] += sys.industry;
+  income.machines = Math.floor(income.machines * (CHAPTERS[s.chapter]?.machineIncome ?? 1) * DIFFICULTIES[s.difficulty].machineIncome);
+  const band = zealBand(zeal);
+  const zealMod = hasTech(s, 'crusade') ? Math.max(1, band.income) : band.income;
+  income.league = Math.floor(income.league * zealMod * (hasTech(s, 'deepmining') ? DEEP_MINING_INCOME : 1));
+  return income;
+}
+
 /** Pure: movement, combat, capture, production, builds, merges, victory, campaign. */
 export function resolveTurn(prev: GameState): { state: GameState; report: TurnReport } {
   const s = structuredClone(prev);
@@ -16,10 +33,12 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   if (s.winner) return { state: s, report: { ...report, events: ['The war is over.'] } };
 
   for (const f of s.fleets) {
-    const next = f.path.shift();
-    if (!next) continue;
-    report.moves.push({ fleetId: f.id, from: f.systemId, to: next });
-    f.systemId = next;
+    for (let hop = fleetSpeed(s, f); hop > 0; hop--) {
+      const next = f.path.shift();
+      if (!next) break;
+      report.moves.push({ fleetId: f.id, from: f.systemId, to: next });
+      f.systemId = next;
+    }
   }
 
   const zealBefore = s.zeal;
@@ -29,7 +48,7 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
     const before = sys.owner;
     if (!capture(s, sys, events)) continue;
     report.captures.push(sys.id);
-    if (sys.owner === PLAYER) s.zeal += before === 'machines' ? ZEAL_ON_CAPTURE.machines : ZEAL_ON_CAPTURE.unallied;
+    if (sys.owner === PLAYER) s.zeal += (before === 'machines' ? ZEAL_ON_CAPTURE.machines : ZEAL_ON_CAPTURE.unallied) + (hasTech(s, 'sermons') ? SERMON_ZEAL : 0);
     else if (before === PLAYER) {
       s.zeal += ZEAL_ON_LOSS;
       s.worldsLost++;
@@ -48,10 +67,7 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
     if (!besieged && sys.defense < sys.maxDefense) sys.defense++;
   }
 
-  const income: Record<FactionId, number> = { league: 0, machines: 0, unallied: 0 };
-  for (const sys of s.systems) income[sys.owner] += sys.industry;
-  income.machines = Math.floor(income.machines * (CHAPTERS[s.chapter]?.machineIncome ?? 1));
-  income.league = Math.floor(income.league * bandNow.income);
+  const income = incomeOf(s);
   for (const f of Object.keys(income) as FactionId[]) s.production[f] += income[f];
 
   const done = new Map<string, number>(); // "unit@world" -> count, one report line each
@@ -87,6 +103,14 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
     if (p.faction === PLAYER) events.push(`${UPGRADES[p.upgrade].name} completed at ${sys.name}.`);
   }
   s.projects = [];
+
+  if (s.research) {
+    const t = TECHS.find((x) => x.id === s.research)!;
+    s.techs.push(t.id);
+    if (t.id === 'lasgun') s.attackBonus.league += LASGUN_ATTACK;
+    events.push(`Research complete: ${t.name}.`);
+    s.research = null;
+  }
 
   mergeIdle(s, report);
 

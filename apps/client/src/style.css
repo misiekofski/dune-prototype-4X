@@ -419,3 +419,28 @@ button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
 #orders span { display: flex; flex-direction: column; font-size: 13px; color: #cfe6ff; }
 #orders b { font: 700 14px var(--font-display); letter-spacing: 0.06em; color: #e6f3ff; }
 #orders button { padding: 6px 10px; }
+
+/* ---- Research grid: one column per branch, tiers top to bottom ---- */
+.research { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 2px; }
+.branch { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.branch > .dim { text-align: center; font-family: var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; font-size: 10px; }
+.tech { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; font-size: 17px; letter-spacing: 0; }
+.tech small { font: 600 11px var(--font-ui); color: var(--spice); }
+.tech.done { border-color: #8a6a32; background: linear-gradient(135deg, rgba(156, 74, 23, 0.35), rgba(40, 26, 12, 0.6)); color: #ffd99a; }
+.tech.done small { color: #9fe0a0; }
+.tech.active { border-color: var(--accent); animation: pulse 1.8s ease-in-out infinite; }
+.tech.locked { opacity: 0.4; }
+
+/* ---- Difficulty ladder and Legacy shop ---- */
+.difficulty { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.difficulty button.on { background: linear-gradient(180deg, #f0a24c, var(--spice-deep)); border-color: #f3c27a; color: #1c0e04; }
+.perks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 14px; }
+.perk { display: flex; gap: 12px; align-items: center; padding: 10px 12px; text-align: left; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.perk > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; }
+.perk b { font: 600 14px var(--font-display); color: var(--sand); }
+.perk.got { border-color: #8a6a32; background: linear-gradient(135deg, rgba(156, 74, 23, 0.3), rgba(40, 26, 12, 0.6)); }
+.perk.got:disabled { opacity: 1; }
+.hero:disabled { filter: grayscale(0.8); }
+.reward { cursor: help; font-size: 14px; }
+.legacy { color: var(--accent); }
+.small-btn { display: block; margin: 0 auto 10px; padding: 4px 12px; font-size: 12px; }

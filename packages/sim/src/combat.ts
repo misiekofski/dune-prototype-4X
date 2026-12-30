@@ -1,10 +1,9 @@
-import { FACTION_NAMES, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
 import type { GameState, Units } from './types';
 
 const ROUNDS = 3;
-const SHIELD_MOD = 0.6; // robotic kinetic weapons vs Holtzman shields
 
 export const entries = (u: Units) => Object.entries(u) as [UnitId, number][];
 export const unitCount = (u: Units) => entries(u).reduce((a, [, n]) => a + n, 0);
@@ -12,7 +11,7 @@ const attackOf = (u: Units) => entries(u).reduce((a, [id, n]) => a + n * UNITS[i
 const isRobotic = (u: Units) => entries(u).some(([id, n]) => n > 0 && UNITS[id].tags.includes('robotic'));
 
 /** Kills weakest hulls first; leftover damage below one hull is lost. Mutates pool. */
-export function applyDamage(pool: Units, dmg: number, robotic: boolean): void {
+export function applyDamage(pool: Units, dmg: number, robotic: boolean, shieldMod = SHIELD_MOD): void {
   const types = entries(pool)
     .filter(([, n]) => n > 0)
     .map(([id]) => id)
@@ -20,7 +19,7 @@ export function applyDamage(pool: Units, dmg: number, robotic: boolean): void {
   for (const id of types) {
     const def = UNITS[id];
     // shortcut: shield rule is binary robotic-vs-shielded; per-weapon modifiers come with M5 adaptation.
-    const mod = robotic && def.tags.includes('shielded') ? SHIELD_MOD : 1;
+    const mod = robotic && def.tags.includes('shielded') ? shieldMod : 1;
     const kills = Math.min(pool[id]!, Math.floor((dmg * mod) / def.hull));
     pool[id] = pool[id]! - kills;
     dmg -= (kills * def.hull) / mod;
@@ -38,6 +37,13 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
     for (const [id, n] of entries(units)) pool[id] = (pool[id] ?? 0) + n;
     sides.set(faction, pool);
   };
+  // Siege Monitors shell the garrison before the fleets engage.
+  const siege = here.filter((f) => f.owner !== sys.owner).reduce((a, f) => a + entries(f.units).reduce((b, [id, n]) => b + n * (UNITS[id].siege ?? 0), 0), 0);
+  if (siege && sys.defense > 0) {
+    const hit = Math.min(siege, sys.defense);
+    sys.defense -= hit;
+    events.push(`Siege Monitors bombard ${sys.name}: −${hit} defense.`);
+  }
   if (sys.defense > 0) add(sys.owner, { garrison: sys.defense });
   for (const f of here) add(f.owner, f.units);
   if (sides.size < 2) return false;
@@ -55,7 +61,8 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
       dmg: attackOf(sides.get(f)!) * s.attackBonus[f] * (f === 'league' ? zealBand(s.zeal).attack : 1) * (0.8 + 0.4 * nextRandom(s)),
       robotic: isRobotic(sides.get(f)!),
     }));
-    for (const h of hits) applyDamage(sides.get(h.to)!, h.dmg, h.robotic);
+    const shieldMod = s.techs.includes('shields2') ? SHIELD_MOD_LAYERED : SHIELD_MOD;
+    for (const h of hits) applyDamage(sides.get(h.to)!, h.dmg, h.robotic, h.to === 'league' ? shieldMod : SHIELD_MOD);
   }
 
   const lossText: string[] = [];

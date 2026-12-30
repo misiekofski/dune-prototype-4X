@@ -1,5 +1,5 @@
-// Achievements and lore codex: progress kept across campaigns in this browser.
-import { ACHIEVEMENTS, CODEX, type CodexEntry, type CodexUnlock } from '@jihad/content';
+// Achievements, lore codex and Legacy: progress kept across campaigns in this browser.
+import { ACHIEVEMENTS, CODEX, DIFFICULTIES, LEGACY_WIN_BONUS, PERKS, type CodexEntry, type CodexUnlock, type PerkId } from '@jihad/content';
 import type { GameState } from '@jihad/sim';
 import { sfx } from './sfx';
 import { toast } from './ui';
@@ -8,16 +8,49 @@ const KEY = 'jihad.meta';
 interface Meta {
   achievements: string[];
   codex: string[];
+  legacy: number; // unspent Legacy points
+  perks: PerkId[];
+  maxDifficulty: number; // highest unlocked DIFFICULTIES index
+  awarded: number[]; // seeds of campaigns already paid out, so a reload never pays twice
 }
 
+const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? v : []);
 const meta: Meta = (() => {
   try {
     const m = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return { achievements: Array.isArray(m?.achievements) ? m.achievements : [], codex: Array.isArray(m?.codex) ? m.codex : [] };
+    return {
+      achievements: arr(m?.achievements),
+      codex: arr(m?.codex),
+      legacy: Number.isFinite(m?.legacy) ? m.legacy : 0,
+      perks: arr<PerkId>(m?.perks).filter((id) => PERKS.some((x) => x.id === id)),
+      maxDifficulty: Math.min(DIFFICULTIES.length - 1, Math.max(0, m?.maxDifficulty | 0)),
+      awarded: arr(m?.awarded),
+    };
   } catch {
-    return { achievements: [], codex: [] };
+    return { achievements: [], codex: [], legacy: 0, perks: [], maxDifficulty: 0, awarded: [] };
   }
 })();
+
+export const ownedPerks = () => [...meta.perks];
+export const hasPerk = (id: PerkId) => meta.perks.includes(id);
+export const legacyPoints = () => meta.legacy;
+export const maxDifficulty = () => meta.maxDifficulty;
+
+/** Pays Legacy once per finished campaign. Returns what was earned and any newly unlocked difficulty. */
+export function awardLegacy(g: GameState): { earned: number; unlocked: string | null } {
+  if (!g.winner || meta.awarded.includes(g.seed)) return { earned: 0, unlocked: null };
+  const won = g.winner === 'league';
+  const earned = Math.round((g.chapter + (won ? LEGACY_WIN_BONUS : 0)) * DIFFICULTIES[g.difficulty].legacy);
+  meta.legacy += earned;
+  meta.awarded = [...meta.awarded.slice(-49), g.seed];
+  let unlocked: string | null = null;
+  if (won && g.difficulty === meta.maxDifficulty && meta.maxDifficulty < DIFFICULTIES.length - 1) {
+    meta.maxDifficulty++;
+    unlocked = DIFFICULTIES[meta.maxDifficulty].name;
+  }
+  save();
+  return { earned, unlocked };
+}
 
 const save = () => {
   try {
@@ -74,7 +107,7 @@ export function checkMeta(g: GameState) {
     meta.achievements.push(a.id);
     changed = true;
     sfx.capture();
-    toast(`<b>${a.icon} Achievement unlocked: ${a.title}</b><br>${a.desc}`, 'good', 6000);
+    toast(`${a.icon} <b>${a.title}</b>`, 'good', 4000);
   }
   for (const c of CODEX) {
     if (meta.codex.includes(c.id) || !unlocked(g, c.unlock)) continue;
@@ -87,6 +120,7 @@ export function checkMeta(g: GameState) {
 
 export const metaCounts = () => ({
   achievements: `${meta.achievements.length}/${ACHIEVEMENTS.length}`,
+  legacy: meta.legacy,
   codex: `${meta.codex.length}/${CODEX.length}`,
 });
 
@@ -111,7 +145,7 @@ function hint(u: CodexUnlock): string {
   }
 }
 
-function open(html: string) {
+function open(html: string, onClose?: () => void) {
   el.innerHTML = `<div class="intro-card wide meta-card">${html}<div class="row center"><button data-i="close" class="primary">Close</button></div></div>`;
   el.hidden = false;
   el.querySelector<HTMLElement>('[data-i=close]')?.focus({ preventScroll: true }); // open at the top, not at the button
@@ -120,7 +154,38 @@ function open(html: string) {
     sfx.click();
     el.hidden = true;
     el.innerHTML = '';
+    onClose?.();
   };
+}
+
+/** Legacy shop: permanent perks for every future campaign. */
+export function showLegacy(onClose?: () => void) {
+  const render = () => {
+    open(
+      `<div class="chapter">Between wars</div><h2>Legacy <span class="dim">✦ ${meta.legacy}</span></h2>
+      <p class="dim small">Earn ✦ by finishing campaigns. Harder levels pay more. Perks apply to every new campaign.</p>
+      <div class="perks">${PERKS.map((k) => {
+        const own = meta.perks.includes(k.id);
+        return `<button class="perk ${own ? 'got' : ''}" data-perk="${k.id}" ${own || meta.legacy < k.cost ? 'disabled' : ''} title="${k.desc}">
+          <span class="ach-icon">${k.icon}</span><span><b>${k.name}</b><span class="dim small">${k.desc}</span></span><span class="ucost">${own ? '✔' : `✦ ${k.cost}`}</span>
+        </button>`;
+      }).join('')}</div>`,
+      onClose,
+    );
+    const close = el.onclick!;
+    el.onclick = (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-perk]')?.dataset.perk as PerkId | undefined;
+      const k = PERKS.find((x) => x.id === id);
+      if (!k) return close.call(el, e);
+      if (meta.perks.includes(k.id) || meta.legacy < k.cost) return;
+      meta.legacy -= k.cost;
+      meta.perks.push(k.id);
+      save();
+      sfx.capture();
+      render();
+    };
+  };
+  render();
 }
 
 export function showCodex() {

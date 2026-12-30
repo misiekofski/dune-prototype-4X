@@ -122,6 +122,44 @@ const SHIPS: Record<Exclude<UnitId, 'garrison'>, { w: number; h: number; draw: (
       c.fill();
     },
   },
+  // League Siege Monitor: squat gun barge with one long spinal cannon.
+  monitor: {
+    w: 112,
+    h: 56,
+    draw(c) {
+      const cy = 28;
+      for (const y of [20, 36]) glowDot(c, 9, y, 10, '#5fc8ff');
+      hull(c, [[78, 28], [74, 14], [56, 8], [22, 8], [12, 16], [10, 28]], cy);
+      c.fillStyle = metal(c, 8, 48, ['#e8eef8', '#9fb2ce', '#465f82', '#22324a']);
+      c.fill();
+      c.strokeStyle = '#18243a';
+      c.lineWidth = 1.3;
+      c.stroke();
+      line(c, [[40, 28], [110, 28]], '#2a3a55', 5);
+      line(c, [[40, 28], [108, 28]], '#e0bb5c', 1.6);
+      glowDot(c, 108, 28, 6, '#ffd27a');
+      both(c, cy, (f) => line(c, [[24, f(12)], [64, f(12)]], '#e0bb5c', 1.2));
+    },
+  },
+  // League Zealot Ram: unshielded wedge with a gilded prow and a fiery drive.
+  ram: {
+    w: 88,
+    h: 44,
+    draw(c) {
+      const cy = 22;
+      glowDot(c, 10, 22, 11, '#ff9a5c');
+      hull(c, [[86, 22], [56, 12], [30, 6], [14, 12], [12, 22]], cy);
+      c.fillStyle = metal(c, 6, 38, ['#fbe9c8', '#c99a52', '#7a5424', '#3e2a12']);
+      c.fill();
+      c.strokeStyle = '#2a1a08';
+      c.lineWidth = 1.2;
+      c.stroke();
+      hull(c, [[86, 22], [70, 17], [62, 22]], cy);
+      c.fillStyle = '#ffe9a8';
+      c.fill();
+      line(c, [[20, 22], [60, 22]], '#ff6a3a', 1.6, 6);
+    },
+  },
   // Machine interceptor: insectoid drone with claws and a red eye.
   robotShip: {
     w: 96,

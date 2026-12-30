@@ -34,9 +34,19 @@ export function applyEffects(s: GameState, e: Effects): void {
 /** Called at the end of a turn: maybe queue a dilemma for the coming turn. */
 export function maybeQueueEvent(s: GameState): void {
   if (s.pendingEvent || s.winner || (s.turn + 1) % EVENT_EVERY !== 0) return;
+  pickEvent(s);
+}
+
+/** Replaces the pending decision with an unused one. If none is left, the counsel is refunded. */
+export function rerollEvent(s: GameState): void {
+  if (!pickEvent(s)) s.rerolls++;
+}
+
+function pickEvent(s: GameState): boolean {
   const pool = EVENTS.filter((e) => !s.usedEvents.includes(e.id) && (e.minChapter ?? 0) <= s.chapter);
-  if (!pool.length) return;
+  if (!pool.length) return false;
   const ev = pool[Math.floor(nextRandom(s) * pool.length)];
   s.pendingEvent = ev.id;
   s.usedEvents.push(ev.id);
+  return true;
 }
