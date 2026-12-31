@@ -17,6 +17,7 @@ import { PLAYER, busy, command, hero, select, setBusy, sight, store } from '../s
 import { hideTip, showTip } from '../ui';
 import { shipLength, shipMesh } from './ships3d';
 import { fresnelMaterial } from './materials3d';
+import { Particles } from './particles3d';
 import { playBattle3D, type Battle3DHost, type Playback3D } from './battle3d';
 import { battleMode, logSize } from '../battlelog';
 import { cachedOdds } from '../advisor';
@@ -164,6 +165,11 @@ class Map3D implements MapView {
   private skipAll = false;
   private cancelWait: (() => void) | null = null;
   private shake = 0;
+  private fire = new Particles(8000, true); // glowing fire, sparks, trails
+  private smoke = new Particles(3000, false); // dark smoke
+  private lights: THREE.PointLight[] = []; // a fixed pool: adding lights at runtime would recompile every shader
+  private orbitSpeed = 0;
+  private now = 0;
   private merging = new Map<string, string>();
   private playback: Playback3D | null = null;
   private drag: { fleetId: string; x: number; y: number; active: boolean; snap: string | null } | null = null;
@@ -209,6 +215,12 @@ class Map3D implements MapView {
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
     sun.position.set(-500, 400, 260); // from the upper left, like the 2D art
     this.scene.add(sun);
+    this.scene.add(this.smoke.points, this.fire.points);
+    for (let i = 0; i < 4; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 260, 1.6);
+      this.lights.push(l);
+      this.scene.add(l);
+    }
     this.backdrop();
     this.scene.add(this.world);
 
@@ -810,12 +822,18 @@ class Map3D implements MapView {
       hud: this.container,
       right,
       forward,
+      fire: this.fire,
+      smoke: this.smoke,
+      now: () => this.now,
       animate: (d, step, done) => this.animate(d, step, done),
-      spark: (a, c, sz, ms, sp) => this.spark(a, c, sz, ms, sp),
-      burst: (a, c, n, sc) => this.burst(a, c, n, sc),
+      explosion: (a, sc) => this.explosion(a, sc),
+      light: (a, c, i, ms) => this.light(a, c, i, ms),
       flash: (a, c, sz) => this.flash(a, c, sz),
       shockwave: (a, c, sz) => this.shockwave(a, c, sz),
       glowTex: () => this.glowTex(),
+      shake: (n) => (this.shake = Math.max(this.shake, n)),
+      orbit: (sp) => (this.orbitSpeed = sp),
+      project: (v) => this.project(v),
     };
   }
 
@@ -844,8 +862,7 @@ class Map3D implements MapView {
     }
     setTimeout(() => {
       sfx.boom();
-      this.burst(at, 0xffb35a, 40, 1.6);
-      this.flash(at, 0xffd27a, r * 3);
+      this.explosion(at, 1.4);
       this.shockwave(at, 0xffb35a, r * 2.4);
     }, 850);
   }
@@ -905,28 +922,61 @@ class Map3D implements MapView {
   }
 
   /** A puff of glowing particles; speed 0 leaves a fading dot (engine trails). */
+  /** One glowing particle; speed 0 leaves a fading dot (engine trails). */
   private spark(at: THREE.Vector3, color: number, size: number, ms: number, speed: number) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    s.position.copy(at);
-    const dir = new THREE.Vector3().randomDirection().multiplyScalar(speed);
-    const from = at.clone();
-    this.fx.add(s);
-    this.animate(ms, (k) => {
-      s.position.copy(from).addScaledVector(dir, ease(k));
-      s.scale.setScalar(size * (1 - k));
-      s.material.opacity = 1 - k;
-    }, () => this.dispose(s));
+    this.fire.emit(at, this.now, { count: 1, speed: [speed * 0.6, speed + 0.001], life: [ms / 1400, ms / 1000], size: [size * 0.8, size], colorA: color, colorB: color, drag: 2 });
   }
 
   private burst(at: THREE.Vector3, color: number, n: number, scale: number) {
-    for (let i = 0; i < n; i++) this.spark(at, i % 3 ? color : 0xffffff, (3 + Math.random() * 5) * scale, 500 + Math.random() * 700, (15 + Math.random() * 40) * scale);
+    this.fire.emit(at, this.now, { count: n, speed: [15 * scale, 55 * scale], life: [0.4, 1.1], size: [3 * scale, 7 * scale], colorA: 0xffffff, colorB: color, drag: 2 });
+  }
+
+  /** Fireball, embers, sparks, smoke, flying debris and a light flash that lights up the ships nearby. */
+  private explosion(at: THREE.Vector3, scale: number) {
+    const t = this.now;
+    this.fire.emit(at, t, { count: Math.round(34 * scale), speed: [6 * scale, 30 * scale], life: [0.3, 0.7], size: [4 * scale, 8 * scale], colorA: 0xffb040, colorB: 0x8a1a04, grow: 1.5, drag: 3 });
+    this.fire.emit(at, t, { count: Math.round(22 * scale), speed: [40 * scale, 100 * scale], life: [0.5, 1.1], size: [1, 2], colorA: 0xffd890, colorB: 0xff5a10, drag: 1.8, gravity: -30 });
+    this.smoke.emit(at, t, { count: Math.round(22 * scale), speed: [4 * scale, 18 * scale], life: [1.4, 2.8], size: [7 * scale, 12 * scale], colorA: 0x4a3c30, colorB: 0x0a0808, grow: 3.2, drag: 1.5, gravity: 4 });
+    for (let i = 0; i < Math.round(5 * scale); i++) {
+      // Tumbling hull fragments that glow hot and cool off.
+      const bit = new THREE.Mesh(new THREE.BoxGeometry(1.4 * scale, 0.5 * scale, 2.2 * scale), new THREE.MeshStandardMaterial({ color: 0x5a5048, emissive: 0xff6a20, emissiveIntensity: 2, metalness: 0.6, roughness: 0.5 }));
+      bit.position.copy(at);
+      const v = new THREE.Vector3().randomDirection().multiplyScalar((30 + Math.random() * 40) * scale);
+      const spin = new THREE.Vector3().randomDirection().multiplyScalar(8);
+      this.fx.add(bit);
+      this.animate(1100 + Math.random() * 500, (k) => {
+        bit.position.copy(at).addScaledVector(v, 1 - (1 - k) ** 2);
+        bit.rotation.set(spin.x * k, spin.y * k, spin.z * k);
+        (bit.material as THREE.MeshStandardMaterial).emissiveIntensity = 2 * (1 - k);
+        bit.scale.setScalar(Math.max(0.01, 1 - k * k));
+        if (Math.random() < 0.3) this.fire.emit(bit.position, this.now, { count: 1, speed: [0, 2], life: [0.2, 0.4], size: [1.5, 2.5], colorA: 0xffb35a, colorB: 0xff3a10 });
+      }, () => this.dispose(bit));
+    }
+    this.light(at, 0xff8a3a, 500 * scale, 380);
+    this.flash(at, 0xff9a4a, 24 * scale);
+    this.shockwave(at, 0xff8a3a, 28 * scale);
+  }
+
+  /** A brief point light from the pool. */
+  private light(at: THREE.Vector3, color: number, intensity: number, ms: number) {
+    const l = this.lights.reduce((a, b) => (b.intensity < a.intensity ? b : a));
+    l.position.copy(at);
+    l.color.set(color);
+    this.animate(ms, (k) => (l.intensity = intensity * (1 - k) ** 2));
+  }
+
+  /** Screen position inside the map container. */
+  private project(v: THREE.Vector3) {
+    const p = v.clone().project(this.camera);
+    const { w, h } = this.size();
+    return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h };
   }
 
   private dispose(o: THREE.Object3D) {
     o.removeFromParent();
     o.traverse((c) => {
       if (c instanceof THREE.Mesh || c instanceof THREE.Line || c instanceof THREE.Sprite) {
-        c.geometry?.dispose();
+        if (!(c instanceof THREE.Sprite)) c.geometry?.dispose(); // all sprites share one geometry
         (c.material as THREE.Material).dispose();
       }
     });
@@ -1195,6 +1245,14 @@ class Map3D implements MapView {
     for (const m of this.markers.children) if (m.userData.pulse) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.4 * Math.sin(time * 5);
     if (this.fog) this.fog.material.uniforms.time.value = time;
     this.drawRoutes(time);
+    this.now = time;
+    const { h } = this.size();
+    this.fire.update(time, h, this.camera.fov);
+    this.smoke.update(time, h, this.camera.fov);
+    if (this.orbitSpeed) {
+      const off = this.camera.position.clone().sub(this.controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.orbitSpeed * dt);
+      this.camera.position.copy(this.controls.target).add(off);
+    }
 
     // Battle shake: a quick jitter on top of the controlled camera.
     const shake = this.shake > 0.1 ? new THREE.Vector3((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake, 0) : null;

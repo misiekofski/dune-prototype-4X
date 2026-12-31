@@ -2,6 +2,26 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.13.0 (2026-12-31)
+
+### Battles, louder
+- New particle effects: fireballs, sparks, smoke and embers, with thousands of particles on screen at little cost.
+- Ships no longer just vanish. They blow apart in fire and smoke, throw glowing debris, and light up the ships around them. Big ships go up in a chain of blasts. A dying Titan flashes the whole screen.
+- Weapons:
+  - Laser bolts travel from gun to target, with muzzle flashes.
+  - Heavy beams burn and flicker.
+  - Missiles arc on trails of smoke and explode on impact.
+  - Planetary guns fire tracers.
+- Holtzman shields light up in a hexagon pattern where they are hit.
+- Damaged ships smoke and shed embers for the rest of the fight.
+- Ships warp into their battle lines, and the camera slowly circles the fight.
+- New battle banner:
+  - each side's emblem and a strength bar that drains, with a trailing damage ghost;
+  - tactic cards that clash, and shatter when countered;
+  - a round counter and floating loss numbers.
+- Big verdict at the end with light rays and each side's losses, plus fireworks for a victory.
+- Notification pop-ups stay hidden while a battle plays.
+
 ## 0.12.0 (2026-12-31)
 
 ### Changed

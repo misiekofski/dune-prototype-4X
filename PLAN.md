@@ -2,7 +2,7 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-Current version: **0.12.0** (see `CHANGELOG.md`, also shown in-game from the version button).
+Current version: **0.13.0** (see `CHANGELOG.md`, also shown in-game from the version button).
 
 ## 0. Decisions
 
@@ -113,6 +113,7 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 | 0.10.0 | 2026-12-31 | Battle tactics with counters; Omnius adapts to the League's favourite tactic |
 | 0.11.0 | 2026-12-31 | 3D map phase 2: 3D battle playback, drag-to-order |
 | 0.12.0 | 2026-12-31 | 3D is the only map; Phaser removed (bundle 1.6 MB → 750 kB) |
+| 0.13.0 | 2026-12-31 | Battle spectacle: GPU particles, explosions with debris and lights, hex shields, new battle HUD |
 
 ## 5. Next
 
