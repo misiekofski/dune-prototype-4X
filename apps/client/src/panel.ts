@@ -2,7 +2,7 @@ import { CHAPTERS, DIFFICULTIES, EVENTS, FACTION_NAMES, TECHS, UNITS, ZEAL_BANDS
 import { entries, hasTech, incomeOf, techBlocked, techCost, turnsLeft, unitCount, upkeepOf, type BattleLog, type Fleet, type StarSystem } from '@jihad/sim';
 import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
-import { battleMode, lossesOf, toggleBattleMode } from './battle';
+import { battleMode, lossesOf, toggleBattleMode } from './battlelog';
 import { isMuted, sfx, toggleMute } from './sfx';
 import { newCampaign, showDecision } from './intro';
 import { VERSION, metaCounts, notesUnseen, showAchievements, showCodex, showLegacy, showReleaseNotes } from './meta';

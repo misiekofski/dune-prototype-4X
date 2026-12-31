@@ -489,3 +489,19 @@ button.icon.off { opacity: 0.4; }
 .titan-card .chapter { color: #ff8a6a; }
 .titan-art { display: block; width: 260px; max-width: 70%; margin: 6px auto 4px; filter: drop-shadow(0 0 18px rgba(255, 60, 30, 0.55)); }
 .titan-ability { font-size: 17px !important; color: #ffc9b0 !important; }
+
+/* 3D map (Three.js) */
+#map canvas.map3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.labels3d { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.labels3d > * { pointer-events: none; }
+.lbl3d { font: 600 12px var(--font-display); letter-spacing: 0.06em; color: #c8cdd8; text-shadow: 0 0 4px #000, 0 0 2px #000; white-space: nowrap; }
+.lbl3d.home { font-weight: 700; }
+.lbl3d.dim { opacity: 0.45; }
+.fleet3d { font: 700 12px var(--font-display); text-shadow: 0 0 4px #000, 0 0 2px #000; white-space: nowrap; }
+.fleet3d.league { color: #9fd1ff; }
+.fleet3d.machines { color: #ff9a92; }
+.mark3d { font: 700 13px var(--font-display); text-shadow: 0 0 4px #000; }
+.mark3d.objective { color: #e0bb5c; font-size: 18px; }
+.mark3d.threat { color: #ff8a80; animation: pulse3d 1.2s ease-in-out infinite; }
+@keyframes pulse3d { 50% { opacity: 0.4; } }
+#zoom button[data-z=view] { font: 700 12px var(--font-display); }

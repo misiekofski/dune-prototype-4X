@@ -2,7 +2,7 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-Current version: **0.8.1** (see `CHANGELOG.md`, also shown in-game from the version button).
+Current version: **0.9.0** (see `CHANGELOG.md`, also shown in-game from the version button).
 
 ## 0. Decisions
 
@@ -108,6 +108,8 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 | 0.7.0 | 2026-12-31 | Battle playback and battle report |
 | 0.8.0 | 2026-12-31 | Titans: Barbarossa, Juno, Agamemnon |
 | 0.8.1 | 2026-12-31 | Fog hides unexplored worlds and lanes |
+| 0.8.2 | 2026-12-31 | Final-chapter stalemate fixed (Omnius counterattack), difficulty and Norma rebalanced, faster playback |
+| 0.9.0 | 2026-12-31 | 3D map preview (Three.js) behind a 2D/3D switch; split bundles |
 
 ## 5. Next
 

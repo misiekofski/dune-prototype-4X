@@ -2,6 +2,18 @@
   "name": "@jihad/client",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build" },
-  "dependencies": { "@jihad/ai": "*", "@jihad/content": "*", "@jihad/sim": "*", "phaser": "^3.90.0" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@jihad/ai": "*",
+    "@jihad/content": "*",
+    "@jihad/sim": "*",
+    "phaser": "^3.90.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0"
+  }
 }

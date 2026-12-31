@@ -2,6 +2,18 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.9.0 (2026-12-31)
+
+### New: 3D map (preview)
+- Press the **3D** button above the zoom controls to switch to the new 3D galaxy map; **2D** switches back. The 2D map stays the default while 3D is being finished.
+- Lit, turning planets with glowing atmospheres in their owner's colour, glowing space lanes, bloom, and a tilted camera you can pan (left drag), rotate (right drag) and zoom (wheel).
+- 3D fleets built from simple shapes, Titans with a red aura, drifting smoky fog of war over unexplored space.
+- Fleets fly in arcs with engine trails. Battles flash with lasers and shockwaves; captured worlds get a pillar of light.
+- Not in 3D yet: the round-by-round battle playback (coming next) and dragging a fleet onto a world to give orders. Click the fleet, then the world.
+
+### Faster loading
+- The game only downloads the map it shows: the main bundle shrank from 1.6 MB to 100 KB, plus about 1.5 MB for the 2D map or 0.6 MB for the 3D map.
+
 ## 0.8.2 (2026-12-31)
 
 ### Balance

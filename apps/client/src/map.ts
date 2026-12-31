@@ -1,16 +1,40 @@
 import Phaser from 'phaser';
-import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, TITANS, TITAN_REWARD, UNITS, type FactionId, type TitanId, type UnitId } from '@jihad/content';
-import { entries, findPath, fleetSpeed, knownOwner, turnsLeft, unitCount, type BattleLog, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { CHAPTERS, UNITS, type FactionId } from '@jihad/content';
+import { entries, findPath, fleetSpeed, knownOwner, unitCount, type BattleLog, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
 import { battleMode, logSize, playBattle, type Playback } from './battle';
 import { placeAction } from './actioncard';
 import { PLANET_LOOKS, effectCanvases, planetCanvas, planetMap, shipCanvas, type Look, type ShipId } from './art';
 import { planetShader, registerPlanetShader, setRim, webgl } from './fx';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
-import { newCampaign, showChapter, showDecision, showTitans } from './intro';
+import { type MapView, OWNER_COLOR, OWNER_CSS, afterTurn, captureNews, fleetTip, knownColor, pctColor, resetAftermath, systemTip, titanOf } from './shared';
 import { PLAYER, busy, command, hero, select, setBusy, sight, store } from './store';
-import { hideTip, showOverlay, showTip, toast } from './ui';
-import { awardLegacy } from './meta';
+import { hideTip, showTip } from './ui';
+
+/** The 2D map: a Phaser game in #map. */
+export function startMap2D(parent: HTMLElement): MapView {
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent,
+    width: W,
+    height: H,
+    backgroundColor: '#080605',
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scene: MapScene,
+  });
+  if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game; // QA scripts inspect the scene
+  const scene = () => {
+    const s = game.scene.getScene('map') as MapScene | null;
+    return s?.sys.isActive() ? s : null;
+  };
+  return {
+    sync: () => scene()?.sync(),
+    zoomBy: (f) => scene()?.zoomBy(f),
+    resetView: () => scene()?.resetView(),
+    nudge: (dx, dy) => scene()?.nudge(dx, dy),
+    skipBattles: () => scene()?.skipBattles(),
+  };
+}
 
 export const W = 1200;
 export const H = 800;
@@ -24,14 +48,6 @@ const MIN_ZOOM = 0.85;
 const MAX_ZOOM = 3;
 const ADD = Phaser.BlendModes.ADD;
 
-const OWNER_COLOR: Record<FactionId, number> = { league: 0x4fa3ff, machines: 0xff4a3a, unallied: 0xd9b45a };
-const OWNER_CSS: Record<FactionId, string> = { league: '#9fd1ff', machines: '#ff9a92', unallied: '#e8d39a' };
-const FOG_COLOR = 0x6b6f7a; // never explored: owner unknown
-/** Owner colour as the League knows it (last seen under fog). */
-const knownColor = (id: string) => {
-  const o = knownOwner(store.game, id, sight());
-  return o ? OWNER_COLOR[o] : FOG_COLOR;
-};
 const NAMED_LOOK: Record<string, Look> = {
   salusa: 'ocean', poritrin: 'ocean', rossak: 'jungle', ginaz: 'ocean', arrakis: 'desert', harmonthep: 'gas',
   anbus: 'desert', tlulax: 'rock', richese: 'ice', bela: 'gas', giedi: 'rock', corrin: 'lava',
@@ -45,9 +61,7 @@ const radiusOf = (s: StarSystem) => {
   return radii.get(s.id)!;
 };
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
-const pctColor = (p: number) => (p >= 0.7 ? '#8fe39a' : p >= 0.4 ? '#ffd27a' : '#ff8a80');
 const defaultFacing = (o: FactionId) => (o === 'league' ? 0 : Math.PI);
-const titanOf = (f: Fleet): TitanId | undefined => TITANS.find((t) => (f.units[t.id] ?? 0) > 0)?.id;
 
 interface FleetView {
   box: Phaser.GameObjects.Container;
@@ -74,12 +88,10 @@ export class MapScene extends Phaser.Scene {
   private selRing!: Phaser.GameObjects.Image;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
   private preview: string[] | null = null;
-  private lastTaunt = '';
   private seed = 0;
   private turn = 0;
   private merging = new Map<string, string>(); // fleet id -> id it merged into (this turn)
   private markers: Phaser.GameObjects.GameObject[] = []; // objective rings + threat labels, rebuilt on refresh
-  private knownThreats = new Set<string>();
   private fog: Phaser.GameObjects.RenderTexture | null = null;
   private playback: Playback | null = null;
   private skipAll = false; // Space or a click skips the rest of this turn's battles
@@ -108,7 +120,7 @@ export class MapScene extends Phaser.Scene {
     this.markers = [];
     this.fog = null;
     this.fogSig = '';
-    this.knownThreats = new Set(threats(store.game).map((t) => t.fleetId));
+    resetAftermath();
     this.seed = store.game.seed;
     this.turn = store.game.turn;
     this.targetZoom = 1;
@@ -627,7 +639,7 @@ export class MapScene extends Phaser.Scene {
       for (const id of report.captures ?? []) this.captureFx(id);
       this.skipAll = false;
       setBusy(false);
-      this.afterTurn(report);
+      afterTurn(report);
     })();
   }
 
@@ -647,50 +659,7 @@ export class MapScene extends Phaser.Scene {
     this.playback = null;
   }
 
-  private afterTurn(report: TurnReport) {
-    const { game } = store;
-    if (game.winner) {
-      const won = game.winner === PLAYER;
-      (won ? sfx.capture : sfx.lost)();
-      const name = hero().name;
-      // A rank to beat next time: fast and with few worlds lost.
-      const rank = game.turn <= 20 && game.worldsLost <= 3 ? 'Legend of the Jihad' : game.turn <= 28 && game.worldsLost <= 8 ? 'Hero of the League' : 'Veteran of the Jihad';
-      const { earned, unlocked } = awardLegacy(game);
-      const stats = `<br><br><small>${game.turn} turns · ${game.worldsLost} worlds lost${won ? ` · <b>${rank}</b>` : ''}</small>` +
-        `<br><b class="legacy">+${earned} ✦ Legacy</b>${unlocked ? `<br><b>🔓 ${unlocked} difficulty unlocked</b>` : ''}`;
-      showOverlay(
-        won ? 'Victory' : 'Defeat',
-        (won
-          ? `Corrin burns. The Evermind is broken, and ${name} will be remembered for ten thousand years.`
-          : `Salusa Secundus has fallen. ${name}'s Jihad ends in fire, and Omnius rules the known universe.`) + stats,
-        won,
-        () => newCampaign(false),
-      );
-      return;
-    }
-    // Chapter card first (if any), then the turn's dilemma (if any).
-    const spawned = report.titans?.spawned ?? [];
-    const thenTitans = () => (spawned.length ? showTitans(spawned, () => showDecision()) : showDecision());
-    if (report.chapterComplete != null) {
-      sfx.capture();
-      showChapter(game.chapter, report.chapterComplete, thenTitans);
-    } else thenTitans();
-    for (const t of report.titans?.slain ?? []) {
-      sfx.capture();
-      toast(`☠ <b>Titan ${UNITS[t].name} has fallen!</b> +${TITAN_REWARD.production} ◆ · +${TITAN_REWARD.zeal} Zeal · +${TITAN_REWARD.legacy} ✦ Legacy at the end of the war`, 'good', 7000);
-    }
-    sfx.turn();
-    for (const t of threats(game).filter((x) => x.important)) {
-      if (this.knownThreats.has(t.fleetId)) continue;
-      this.knownThreats.add(t.fleetId);
-      toast(`⚠ <b>${t.size}</b> machines → <b>${game.systems.find((s) => s.id === t.target)?.name}</b> · ${t.turns}⌛`, 'bad', 5000);
-    }
-    if (Math.random() < 0.15) {
-      const taunts = OMNIUS_TAUNTS.filter((t) => t !== this.lastTaunt);
-      this.lastTaunt = pick(taunts);
-      toast(`<b>OMNIUS:</b> ${this.lastTaunt}`, 'omnius', 5000);
-    }
-  }
+
 
   /** Curved flight: accelerate, bank along a gentle arc, settle into the slot, turn back to face the front. */
   private flyTo(v: FleetView, t: { x: number; y: number }) {
@@ -810,14 +779,7 @@ export class MapScene extends Phaser.Scene {
     burst.explode(36);
     this.time.delayedCall(1300, () => burst.destroy());
     this.floatText(x, y - radiusOf(sys) - 14, sys.owner === PLAYER ? 'LIBERATED' : 'ASSIMILATED', OWNER_CSS[sys.owner]);
-    if (sys.owner === PLAYER) {
-      sfx.capture();
-      const h = hero();
-      toast(`<b>${sys.name} captured!</b> ${h.name.split(' ')[0]}: "${pick([...h.quotes, ...LEAGUE_CHEERS])}"`, 'good');
-    } else {
-      sfx.lost();
-      toast(`<b>${sys.name}</b> has fallen to the ${FACTION_NAMES[sys.owner]}.`, 'bad');
-    }
+    captureNews(systemId);
   }
 
   private floatText(x: number, y: number, text: string, color: string) {
@@ -1026,49 +988,19 @@ export class MapScene extends Phaser.Scene {
   private hoverSystem(systemId: string, p: Phaser.Input.Pointer) {
     if (this.ptr.dragFleet) return; // the order drag owns the preview and tooltip
     const { game, selectedFleet } = store;
-    const sys = game.systems.find((s) => s.id === systemId)!;
     const fleet = game.fleets.find((f) => f.id === selectedFleet);
     this.preview = fleet && fleet.systemId !== systemId ? findPath(game, fleet.systemId, systemId) : null;
     if (!fleet && systemId === store.selectedSystem) return hideTip(); // its action card is open; don't cover it
-    if (!sight().has(systemId)) {
-      const seen = game.intel[systemId];
-      const fogLines = [`<b>${sys.name}</b>`, seen ? `Last seen turn ${seen.turn}: <span style="color:${OWNER_CSS[seen.owner]}">${FACTION_NAMES[seen.owner]}</span>` : 'Unexplored', '<i>Hidden by the fog. A scout sees 2 lanes.</i>'];
-      if (this.preview && fleet) {
-        const turns = Math.ceil(this.preview.length / fleetSpeed(game, fleet));
-        fogLines.push(`<i>${turns} turn${turns > 1 ? 's' : ''}</i> · odds unknown`);
-      }
-      return this.tip(fogLines.join('<br>'), p);
-    }
-    const strength = (o: FactionId) => game.fleets.filter((f) => f.systemId === systemId && f.owner === o).reduce((a, f) => a + unitCount(f.units), 0);
-    const lines = [
-      `<b>${sys.name}</b>`,
-      `<span style="color:${OWNER_CSS[sys.owner]}">${FACTION_NAMES[sys.owner]}</span>`,
-      `Industry ${sys.industry} · Defense ${sys.defense}/${sys.maxDefense}${sys.shipyard ? ' · Shipyard' : ''}`,
-    ];
-    const l = strength('league');
-    const m = strength('machines');
-    if (l || m) lines.push(`Ships: <span style="color:${OWNER_CSS.league}">${l}</span> vs <span style="color:${OWNER_CSS.machines}">${m}</span>`);
-    if (this.preview && fleet) {
-      const odds = cachedOdds(game, fleet, systemId);
-      const oddsText = odds === null ? 'no enemies there' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`;
-      const turns = Math.ceil(this.preview.length / fleetSpeed(game, fleet));
-      lines.push(`<i>${turns} turn${turns > 1 ? 's' : ''}</i> · ${oddsText}`);
-    }
-    this.tip(lines.join('<br>'), p);
+    this.tip(systemTip(systemId, this.preview), p);
   }
+
 
   private hoverFleet(fleetId: string, p: Phaser.Input.Pointer) {
     if (this.ptr.dragging) return;
     const f = store.game.fleets.find((x) => x.id === fleetId);
-    if (!f) return;
-    const units = entries(f.units)
-      .filter(([, n]) => n > 0)
-      .map(([id, n]: [UnitId, number]) => `${n}× ${UNITS[id].name}`)
-      .join('<br>');
-    const t = TITANS.find((x) => x.id === titanOf(f));
-    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${turnsLeft(store.game, f)} turn(s)` : '<b>Click to give orders</b>') : t ? `<b>☠ Titan ${UNITS[t.id].name}</b>, ${t.title}<br>${t.ability}` : 'Enemy fleet';
-    this.tip(`<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`, p);
+    if (f) this.tip(fleetTip(f), p);
   }
+
 
   private tip(html: string, p: Phaser.Input.Pointer) {
     const e = p.event as MouseEvent;
