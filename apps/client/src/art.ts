@@ -66,6 +66,27 @@ function line(c: Ctx, pts: Pt[], color: string, width: number, glow = 0) {
 // ---- Ships (drawn facing right) ----
 
 const SHIPS: Record<Exclude<UnitId, 'garrison'>, { w: number; h: number; draw: (c: Ctx) => void }> = {
+  // League Pathfinder: tiny dart with swept sensor vanes and one bright drive.
+  scout: {
+    w: 72,
+    h: 36,
+    draw(c) {
+      const cy = 18;
+      glowDot(c, 9, 18, 9, '#9fe6ff');
+      hull(c, [[70, 18], [52, 15], [34, 14], [22, 4], [16, 4], [20, 14], [10, 15], [9, 18]], cy);
+      c.fillStyle = metal(c, 4, 32, ['#f6f9ff', '#c2d2e8', '#6a86ab', '#33486a']);
+      c.fill();
+      c.strokeStyle = '#1b2840';
+      c.lineWidth = 1;
+      c.stroke();
+      line(c, [[20, 18], [64, 18]], '#e0bb5c', 1.4);
+      both(c, cy, (f) => line(c, [[48, f(15)], [58, f(8)]], '#9fe6ff', 1, 4)); // sensor vanes
+      c.fillStyle = metal(c, 15, 21, ['#d9fbff', '#3a9be0']);
+      c.beginPath();
+      c.ellipse(52, 18, 5, 2, 0, 0, Math.PI * 2);
+      c.fill();
+    },
+  },
   // League Javelin: slender spear with gold spine and twin blue drives.
   frigate: {
     w: 96,
@@ -390,6 +411,24 @@ export function effectCanvases(): Record<string, HTMLCanvasElement> {
         g.addColorStop(1, 'rgba(255,255,255,0)');
         c.fillStyle = g;
         c.fillRect(0, 0, 256, 256);
+      }
+    }),
+    // Tileable smoky haze for the fog of war.
+    fognoise: make('fognoise', 256, 256, (c) => {
+      const rand = seeded(7);
+      for (let i = 0; i < 26; i++) {
+        const x = rand() * 256;
+        const y = rand() * 256;
+        const r = 20 + rand() * 60;
+        const tint = rand() < 0.5 ? '70,48,32' : '42,34,58';
+        for (const dx of [-256, 0, 256])
+          for (const dy of [-256, 0, 256]) {
+            const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+            g.addColorStop(0, `rgba(${tint},0.22)`);
+            g.addColorStop(1, `rgba(${tint},0)`);
+            c.fillStyle = g;
+            c.fillRect(0, 0, 256, 256);
+          }
       }
     }),
     ring: make('ring', 128, 128, (c) => {

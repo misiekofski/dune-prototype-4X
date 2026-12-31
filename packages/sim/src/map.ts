@@ -1,4 +1,5 @@
 import { DIFFICULTIES, FILLER_NAMES, START_WORLDS, FORTRESS_DEFENSE, HEROES, MAP_SIZE, NAMED_WORLDS, STARTING_FLEETS, STARTING_PRODUCTION, ZEAL_START, type HeroId, type PerkId, type TechId, type UnitId } from '@jihad/content';
+import { updateIntel } from './fog';
 import { nextRandom } from './rng';
 import type { GameState, StarSystem } from './types';
 
@@ -85,8 +86,9 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
   const techs = [...new Set([...(fx.techs ?? []), ...[...perks].flatMap((k) => PERK_TECH[k] ?? [])])];
   for (const s of systems) s.maxDefense = s.defense;
 
-  return {
-    version: 7,
+  const state: GameState = {
+    version: 8,
+    intel: {},
     difficulty,
     techs,
     research: null,
@@ -113,6 +115,8 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
     capitals: { league: 'salusa', machines: 'corrin' },
     winner: null,
   };
+  updateIntel(state);
+  return state;
 }
 
 // shortcut: lanes may cross visually; switch to a Delaunay/planar graph if the map gets hard to read.

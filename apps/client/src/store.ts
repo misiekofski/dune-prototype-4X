@@ -1,6 +1,6 @@
 import { planMachines } from '@jihad/ai';
 import { HEROES, type HeroId } from '@jihad/content';
-import { applyCommand, newGame, resolveTurn, validate, type Command, type GameState, type TurnReport } from '@jihad/sim';
+import { applyCommand, newGame, resolveTurn, validate, visibleSystems, type Command, type GameState, type TurnReport } from '@jihad/sim';
 import { ownedPerks } from './meta';
 import { sfx } from './sfx';
 
@@ -22,6 +22,33 @@ export const hadSave = saved !== null;
 export const store: Store = saved ?? fresh();
 
 export const subscribe = (fn: () => void) => listeners.push(fn);
+
+const sightCache = new WeakMap<GameState, Set<string>>();
+/** Worlds the League sees right now (fog of war). Cached per game state: the UI asks often. */
+export function sight(g: GameState = store.game): Set<string> {
+  let v = sightCache.get(g);
+  if (!v) sightCache.set(g, (v = visibleSystems(g)));
+  return v;
+}
+
+/**
+ * Keeps only what the League could have witnessed this turn: things at worlds it saw
+ * before or after the turn, plus anything its own fleets did.
+ */
+function fogReport(report: TurnReport, before: GameState, after: GameState): TurnReport {
+  const known = new Set([...sight(before), ...sight(after)]);
+  const hidden = before.systems.filter((s) => !known.has(s.id)).map((s) => s.name);
+  const shown = before.systems.filter((s) => known.has(s.id)).map((s) => s.name);
+  const own = new Set(before.fleets.filter((f) => f.owner === PLAYER).map((f) => f.id));
+  return {
+    ...report,
+    events: report.events.filter((e) => !hidden.some((n) => e.includes(n)) || shown.some((n) => e.includes(n))),
+    moves: report.moves.filter((m) => own.has(m.fleetId) || known.has(m.from) || known.has(m.to)),
+    battles: report.battles.filter((id) => known.has(id)),
+    laneBattles: report.laneBattles.filter(([a, b]) => known.has(a) || known.has(b)),
+    captures: report.captures.filter((id) => known.has(id)),
+  };
+}
 
 function changed() {
   try {
@@ -54,9 +81,10 @@ export function setBusy(b: boolean) {
 
 export function endTurn() {
   if (store.game.winner || busy || store.game.pendingEvent) return;
-  const { state, report } = resolveTurn(store.game);
+  const before = store.game;
+  const { state, report } = resolveTurn(before);
   store.game = withMachineOrders(state);
-  store.report = report;
+  store.report = fogReport(report, before, store.game);
   store.message = null;
   const merged = report.merged.find((m) => m.from === store.selectedFleet);
   if (merged) store.selectedFleet = merged.into;
@@ -107,7 +135,7 @@ function fresh(hero?: HeroId, difficulty = 0): Store {
 function load(): Store | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    if (data?.game?.version !== 7) return null; // older saves are dropped
+    if (data?.game?.version !== 8) return null; // older saves are dropped
     return { game: data.game, report: data.report ?? null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
   } catch {
     return null;

@@ -31,7 +31,8 @@ export interface BuildOrder {
 }
 
 export interface GameState {
-  version: 7;
+  version: 8;
+  intel: Record<string, { owner: FactionId; turn: number }>; // last seen owner of each explored world (fog of war)
   difficulty: number; // index into DIFFICULTIES
   techs: TechId[]; // researched by the League
   research: TechId | null; // finishes at the end of this turn

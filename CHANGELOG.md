@@ -2,6 +2,19 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.6.0 (2026-12-31)
+
+### New
+- Fog of war. You see your worlds, your fleets and one lane beyond them. The rest of the map hides under a dark haze.
+- Explored worlds remember their owner as last seen. Unexplored worlds show as grey.
+- Enemy fleets, their red attack routes and battle odds only show where you can see.
+- Pathfinder Skiff: a cheap, unarmed scout that sees 2 lanes and moves 2 lanes a turn. It cannot take worlds and never merges with warships.
+- The current chapter's objective worlds are always watched, so you can plan the attack.
+- Omnius is not fogged: its watcheyes see everything.
+
+### Note
+- Saves from 0.5.0 cannot be loaded. Start a new campaign.
+
 ## 0.5.0 (2026-12-31)
 
 ### Graphics

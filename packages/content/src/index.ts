@@ -1,7 +1,7 @@
 // All setting-specific names live here, so a rename to an original setting is a data change only.
 
 export type FactionId = 'league' | 'machines' | 'unallied';
-export type UnitId = 'frigate' | 'ballista' | 'monitor' | 'ram' | 'robotShip' | 'warship' | 'garrison';
+export type UnitId = 'scout' | 'frigate' | 'ballista' | 'monitor' | 'ram' | 'robotShip' | 'warship' | 'garrison';
 
 export const FACTION_NAMES: Record<FactionId, string> = {
   league: 'League of Nobles',
@@ -21,6 +21,7 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<UnitId, UnitDef> = {
+  scout: { name: 'Pathfinder Skiff', faction: 'league', attack: 0, hull: 1, cost: 3, tags: [] },
   frigate: { name: 'Javelin Frigate', faction: 'league', attack: 2, hull: 4, cost: 4, tags: ['shielded'] },
   ballista: { name: 'Ballista Battleship', faction: 'league', attack: 6, hull: 14, cost: 12, tags: ['shielded'] },
   monitor: { name: 'Siege Monitor', faction: 'league', attack: 1, hull: 8, cost: 7, tags: ['shielded'], tech: 'siege', siege: 2 },
@@ -84,6 +85,7 @@ export const FACTORY_INDUSTRY = 2;
 export const FORTRESS_DEFENSE = 3;
 
 export const UNIT_BLURBS: Record<UnitId, string> = {
+  scout: 'Unarmed and fast. Sees 2 lanes into the fog and moves 2 lanes a turn. Cannot take worlds.',
   frigate: 'Fast shielded escort. Cheap, brave, expendable.',
   ballista: 'Heavy League battleship. Holtzman shields shrug off machine fire.',
   monitor: 'Slow gun platform. Knocks 2 defense off an enemy world every turn.',
@@ -239,6 +241,8 @@ export const TECHS: Tech[] = [
   { id: 'zealots', branch: 'Faith', tier: 2, icon: '♆', name: 'Zealot Rams', cost: 35, desc: 'Unlocks the Zealot Ram: high attack, no shields.' },
   { id: 'crusade', branch: 'Faith', tier: 3, icon: '☀', name: 'Eternal Crusade', cost: 55, desc: 'Fanatical Zeal no longer costs production.' },
 ];
+export const FOG_SIGHT = 1; // lanes the League sees beyond its worlds and fleets
+export const SCOUT_SIGHT = 2; // ... and beyond fleets carrying a Pathfinder Skiff
 export const SHIELD_MOD = 0.6; // machine damage vs shielded ships
 export const SHIELD_MOD_LAYERED = 0.5;
 export const ASSEMBLY_DISCOUNT = 0.75;

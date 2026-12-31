@@ -5,7 +5,7 @@ import { hasTech, unitCost, unitCount, upgradeCost, upgradeLevel, type Fleet } f
 import { shipUrl, type ShipId } from './art';
 import { sfx } from './sfx';
 import { hideTip } from './ui';
-import { PLAYER, command, select, store } from './store';
+import { PLAYER, command, select, sight, store } from './store';
 
 const card = document.getElementById('action')!;
 const UP_ICON: Record<UpgradeId, string> = { factory: '⚙', fortress: '⛨', shipyard: '⚓' };
@@ -50,7 +50,9 @@ export function renderAction() {
     return;
   }
   const mine = sys.owner === PLAYER;
-  const here = game.fleets.filter((f) => f.systemId === sys.id);
+  const seen = sight().has(sys.id);
+  const intel = game.intel[sys.id];
+  const here = game.fleets.filter((f) => f.systemId === sys.id && (f.owner === PLAYER || seen));
   const myFleets = here.filter((f) => f.owner === PLAYER);
   const enemyShips = here.filter((f) => f.owner !== PLAYER).reduce((a, f) => a + unitCount(f.units), 0);
   const parts: string[] = [];
@@ -98,14 +100,18 @@ export function renderAction() {
 
   // Not ours: say how to attack.
   if (!mine) {
-    parts.push(`<p class="ac-hint">${enemyShips ? `⚠ ${enemyShips} enemy ships. ` : ''}Send a fleet here to attack.</p>`);
+    parts.push(
+      seen
+        ? `<p class="ac-hint">${enemyShips ? `⚠ ${enemyShips} enemy ships. ` : ''}Send a fleet here to attack.</p>`
+        : `<p class="ac-hint">${intel ? `Last seen turn ${intel.turn}.` : 'Unexplored.'} Hidden by the fog: send a scout.</p>`,
+    );
   }
 
   card.innerHTML = `<div class="ac-head">
-      <span><b>${sys.name}</b><small class="${sys.owner}">${FACTION_NAMES[sys.owner]}</small></span>
+      <span><b>${sys.name}</b>${seen ? `<small class="${sys.owner}">${FACTION_NAMES[sys.owner]}</small>` : intel ? `<small class="${intel.owner}">${FACTION_NAMES[intel.owner]}?</small>` : '<small>Unknown</small>'}</span>
       <button class="ac-x" data-ac="close" aria-label="Close">×</button>
     </div>
-    <div class="ac-stats"><span title="Industry">⚙ ${sys.industry}</span><span title="Defense">⛨ ${sys.defense}/${sys.maxDefense}</span>${mine ? `<span title="Your production">◆ ${game.production.league}</span>` : ''}${fleetChips}</div>
+    <div class="ac-stats"><span title="Industry">⚙ ${seen ? sys.industry : '?'}</span><span title="Defense">⛨ ${seen ? `${sys.defense}/${sys.maxDefense}` : '?'}</span>${mine ? `<span title="Your production">◆ ${game.production.league}</span>` : ''}${fleetChips}</div>
     ${parts.join('')}`;
   hideTip(); // the world's hover tooltip would sit on top of its own card
   if (sys.id !== lastSystem) {

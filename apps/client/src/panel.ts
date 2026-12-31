@@ -5,7 +5,7 @@ import { shipUrl, type ShipId } from './art';
 import { isMuted, sfx, toggleMute } from './sfx';
 import { newCampaign, showDecision } from './intro';
 import { VERSION, metaCounts, notesUnseen, showAchievements, showCodex, showLegacy, showReleaseNotes } from './meta';
-import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, store } from './store';
+import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, sight, store } from './store';
 
 const panel = document.getElementById('panel')!;
 const systemName = (id: string) => store.game.systems.find((s) => s.id === id)?.name ?? id;
@@ -117,7 +117,8 @@ function helpHtml() {
       <li>Click a fleet, then a world, to move it. One lane per turn.</li>
       <li>Click your world to build ships or develop it.</li>
       <li>Spend ◆ on research for new ships and bonuses.</li>
-      <li><b class="machines">Red routes</b> show where machines strike next.</li>
+      <li><b class="machines">Red routes</b> show where machines you can see strike next.</li>
+      <li>Fog hides the map beyond one lane. A Pathfinder Skiff sees 2.</li>
       <li>Hover anything for details.</li>
     </ul>
     <p class="dim small"><kbd>Space</kbd> end turn · <kbd>N</kbd> next fleet · <kbd>Esc</kbd> cancel · drag/scroll the map</p>
@@ -141,6 +142,12 @@ function fleetHtml(f: Fleet) {
 // Building and developing live on the world's action card; the panel only shows what is here.
 function systemHtml(sys: StarSystem) {
   const { game } = store;
+  const seen = sight().has(sys.id);
+  if (!seen) {
+    const intel = game.intel[sys.id];
+    const mine = game.fleets.filter((f) => f.systemId === sys.id && f.owner === PLAYER);
+    return `<section><h2>${sys.name}</h2><p class="dim">${intel ? `Last seen turn ${intel.turn}: <span class="${intel.owner}">${FACTION_NAMES[intel.owner]}</span>` : 'Unexplored'} · hidden by the fog</p>${mine.map(fleetHtml).join('')}</section>`;
+  }
   const fleets = game.fleets.filter((f) => f.systemId === sys.id);
   const queued = game.queue.filter((b) => b.systemId === sys.id && b.faction === PLAYER);
   return `

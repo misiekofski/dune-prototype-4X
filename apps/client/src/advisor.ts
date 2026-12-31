@@ -1,7 +1,7 @@
 // The hero-advisor: reads the game state and says, in one sentence, what to do next.
 import { CHAPTERS, UNITS, type Objective } from '@jihad/content';
 import { battleOdds, findPath, fleetSpeed, objectiveDone, turnsLeft, unitCount, upgradeCost, type Fleet, type GameState } from '@jihad/sim';
-import { PLAYER } from './store';
+import { PLAYER, sight } from './store';
 
 export interface Advice {
   text: string;
@@ -30,7 +30,7 @@ export function threats(g: GameState): Threat[] {
   if (g.winner) return [];
   const objectives = CHAPTERS[g.chapter]?.objectives.flatMap((o) => (o.kind === 'capture' ? [o.system] : o.kind === 'hold' ? o.systems : [])) ?? [];
   return g.fleets
-    .filter((f) => f.owner === 'machines' && f.path.length)
+    .filter((f) => f.owner === 'machines' && f.path.length && sight(g).has(f.systemId)) // only fleets we can see
     .map((f) => {
       const target = g.systems.find((s) => s.id === f.path.at(-1));
       return { f, target };
@@ -153,6 +153,10 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
     return { text: `Build an Industrial Complex at ${factorySite.s.name} (◆${factorySite.cost}, +2/turn).` };
   }
   if (!g.research && g.production.league >= 15 && g.techs.length < 2) return { text: 'Pick a research below: new ships and bonuses.' };
+  const scouting = g.fleets.some((f) => f.owner === PLAYER && f.units.scout);
+  if (!scouting && g.turn <= 10 && yards.length && g.production.league >= UNITS.scout.cost) {
+    return { text: `The fog hides Omnius. Build a Pathfinder Skiff at ${yards[0]} to scout.` };
+  }
   if (g.production.league >= UNITS.ballista.cost && yards.length) return { text: `◆${g.production.league} unspent. Build ships at ${yards[0]}.` };
   if (idle.length && !selectedFleet) return { text: `${idle.length} fleet(s) idle. N to cycle, or End turn.`, endTurn: true };
   return { text: 'All orders given. End turn.', endTurn: true };

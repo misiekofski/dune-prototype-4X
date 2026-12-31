@@ -5,3 +5,4 @@ export { resolveTurn, objectiveDone, fleetSpeed, turnsLeft, incomeOf, upkeepOf }
 export { findPath, neighbors, getSystem } from './graph';
 export { unitCount, entries } from './combat';
 export { battleOdds } from './odds';
+export { visibleSystems, knownOwner, isScoutFleet, updateIntel } from './fog';

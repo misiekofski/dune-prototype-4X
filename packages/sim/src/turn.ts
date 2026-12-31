@@ -2,6 +2,7 @@ import { CHAPTERS, DEEP_MINING_INCOME, SHIP_UPKEEP, DIFFICULTIES, FACTION_NAMES,
 import { hasTech } from './commands';
 import { entries, resolveCombat, resolveLaneBattle, unitCount } from './combat';
 import { clampZeal, maybeQueueEvent } from './events';
+import { isScoutFleet, updateIntel } from './fog';
 import { getSystem } from './graph';
 import type { Fleet, GameState, StarSystem, TurnReport } from './types';
 
@@ -10,7 +11,7 @@ let builtThisTurn = 0; // set by the build step, read by advanceCampaign in the 
 const PLAYER: FactionId = 'league';
 
 /** Lanes a fleet crosses per turn. */
-export const fleetSpeed = (s: GameState, f: Fleet) => (f.owner === PLAYER && hasTech(s, 'foldspace') ? 2 : 1);
+export const fleetSpeed = (s: GameState, f: Fleet) => (f.owner === PLAYER && (hasTech(s, 'foldspace') || isScoutFleet(f)) ? 2 : 1);
 /** Turns until a fleet reaches the end of its path. */
 export const turnsLeft = (s: GameState, f: Fleet) => Math.ceil(f.path.length / fleetSpeed(s, f));
 
@@ -119,6 +120,7 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   maybeQueueEvent(s);
 
   s.turn++;
+  updateIntel(s);
   return { state: s, report };
 }
 
@@ -193,7 +195,7 @@ function mergeIdle(s: GameState, report: TurnReport): void {
   const first = new Map<string, Fleet>();
   s.fleets = s.fleets.filter((f) => {
     if (f.path.length) return true;
-    const key = `${f.owner}@${f.systemId}`;
+    const key = `${f.owner}@${f.systemId}@${isScoutFleet(f)}`; // scouts stay a separate fleet
     const into = first.get(key);
     if (!into) {
       first.set(key, f);
@@ -207,7 +209,7 @@ function mergeIdle(s: GameState, report: TurnReport): void {
 
 function capture(s: GameState, sys: StarSystem, events: string[]): boolean {
   if (sys.defense > 0) return false;
-  const present = new Set(s.fleets.filter((f) => f.systemId === sys.id).map((f) => f.owner));
+  const present = new Set(s.fleets.filter((f) => f.systemId === sys.id && !isScoutFleet(f)).map((f) => f.owner)); // scouts can't take worlds
   if (present.has(sys.owner) || present.size !== 1) return false;
   const [conqueror] = present;
   events.push(`${FACTION_NAMES[conqueror]} captured ${sys.name}.`);
@@ -217,7 +219,8 @@ function capture(s: GameState, sys: StarSystem, events: string[]): boolean {
 }
 
 function addUnits(s: GameState, faction: FactionId, systemId: string, unit: UnitId): void {
-  let fleet = s.fleets.find((f) => f.owner === faction && f.systemId === systemId && f.path.length === 0);
+  const scout = unit === 'scout';
+  let fleet = s.fleets.find((f) => f.owner === faction && f.systemId === systemId && f.path.length === 0 && isScoutFleet(f) === scout);
   if (!fleet) {
     fleet = { id: `f${s.nextId++}`, owner: faction, systemId, units: {}, path: [] };
     s.fleets.push(fleet);

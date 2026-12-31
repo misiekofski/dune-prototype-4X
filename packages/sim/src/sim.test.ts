@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyDamage } from './combat';
-import { applyCommand, battleOdds, findPath, getSystem, newGame, resolveTurn, type Command, type GameState } from './index';
+import { applyCommand, battleOdds, findPath, fleetSpeed, getSystem, neighbors, newGame, resolveTurn, visibleSystems, type Command, type GameState } from './index';
 
 const hash = (s: GameState) => {
   let h = 0x811c9dc5;
@@ -374,5 +374,62 @@ describe('late-game brakes', () => {
       expect(count(seed, 'league')).toBe(count(1, 'league'));
       expect(count(seed, 'machines')).toBe(count(1, 'machines'));
     }
+  });
+});
+
+describe('fog of war', () => {
+  const hops = (s: GameState, from: string, to: string) => findPath(s, from, to)!.length;
+
+  it('the League sees its worlds and one lane beyond, not Corrin', () => {
+    const s = newGame(7);
+    const v = visibleSystems(s);
+    expect(v.has('salusa')).toBe(true);
+    for (const id of neighbors(s, 'salusa')) expect(v.has(id)).toBe(true);
+    expect(v.has('corrin')).toBe(false);
+    // Explored worlds are remembered with their owner.
+    expect(s.intel.salusa).toEqual({ owner: 'league', turn: 1 });
+    expect(s.intel.corrin).toBeUndefined();
+  });
+
+  it('a scout sees 2 lanes, moves 2 lanes, never merges and cannot capture', () => {
+    const s = newGame(7);
+    const far = s.systems.find((x) => x.owner === 'unallied' && hops(s, 'salusa', x.id) >= 4)!;
+    const mid = findPath(s, 'salusa', far.id)!.at(-3)!; // 2 hops short of the target
+    s.fleets.push({ id: 'sc', owner: 'league', systemId: mid, units: { scout: 1 }, path: [] });
+    expect(visibleSystems(s).has(far.id)).toBe(true);
+    expect(fleetSpeed(s, s.fleets.at(-1)!)).toBe(2);
+
+    far.defense = 0;
+    s.fleets.at(-1)!.systemId = far.id;
+    s.fleets.push({ id: 'sc2', owner: 'league', systemId: far.id, units: { scout: 1 }, path: [] });
+    const after = resolveTurn(s).state;
+    expect(getSystem(after, far.id).owner).toBe('unallied'); // scouts can't take worlds
+    expect(after.fleets.filter((x) => x.systemId === far.id && x.owner === 'league')).toHaveLength(1); // two scouts merged together
+
+    const warships = newGame(7);
+    warships.fleets.push({ id: 'sc', owner: 'league', systemId: 'salusa', units: { scout: 1 }, path: [] });
+    const merged = resolveTurn(warships).state;
+    expect(merged.fleets.filter((x) => x.systemId === 'salusa' && x.owner === 'league')).toHaveLength(2); // scout stays apart from the warfleet
+  });
+
+  it('a built scout forms its own fleet at the shipyard', () => {
+    let s = newGame(7);
+    s = applyCommand(s, 'league', { type: 'build', systemId: 'salusa', unit: 'scout' });
+    s = resolveTurn(s).state;
+    const here = s.fleets.filter((x) => x.systemId === 'salusa' && x.owner === 'league');
+    expect(here.some((x) => x.units.scout === 1 && Object.keys(x.units).length === 1)).toBe(true);
+  });
+
+  it('fogged worlds keep the owner last seen', () => {
+    const s = newGame(7);
+    const seen = neighbors(s, 'salusa').find((id) => id !== 'harmonthep')!; // not the chapter objective, which is always watched
+    const before = s.intel[seen].owner;
+    // Lose sight of it, then it changes hands unseen.
+    for (const x of s.systems) if (x.owner === 'league') x.owner = 'unallied';
+    s.fleets = s.fleets.filter((x) => x.owner !== 'league');
+    getSystem(s, seen).owner = 'machines';
+    const after = resolveTurn(s).state;
+    expect(visibleSystems(after).has(seen)).toBe(false);
+    expect(after.intel[seen].owner).toBe(before);
   });
 });

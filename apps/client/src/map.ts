@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
-import { entries, findPath, fleetSpeed, turnsLeft, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { entries, findPath, fleetSpeed, knownOwner, turnsLeft, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
 import { placeAction } from './actioncard';
 import { PLANET_LOOKS, effectCanvases, planetCanvas, planetMap, shipCanvas, type Look, type ShipId } from './art';
 import { planetShader, registerPlanetShader, setRim, webgl } from './fx';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
 import { newCampaign, showChapter, showDecision } from './intro';
-import { PLAYER, busy, command, hero, select, setBusy, store } from './store';
+import { PLAYER, busy, command, hero, select, setBusy, sight, store } from './store';
 import { hideTip, showOverlay, showTip, toast } from './ui';
 import { awardLegacy } from './meta';
 
@@ -25,6 +25,12 @@ const ADD = Phaser.BlendModes.ADD;
 
 const OWNER_COLOR: Record<FactionId, number> = { league: 0x4fa3ff, machines: 0xff4a3a, unallied: 0xd9b45a };
 const OWNER_CSS: Record<FactionId, string> = { league: '#9fd1ff', machines: '#ff9a92', unallied: '#e8d39a' };
+const FOG_COLOR = 0x6b6f7a; // never explored: owner unknown
+/** Owner colour as the League knows it (last seen under fog). */
+const knownColor = (id: string) => {
+  const o = knownOwner(store.game, id, sight());
+  return o ? OWNER_COLOR[o] : FOG_COLOR;
+};
 const NAMED_LOOK: Record<string, Look> = {
   salusa: 'ocean', poritrin: 'ocean', rossak: 'jungle', ginaz: 'ocean', arrakis: 'desert', harmonthep: 'gas',
   anbus: 'desert', tlulax: 'rock', richese: 'ice', bela: 'gas', giedi: 'rock', corrin: 'lava',
@@ -71,6 +77,8 @@ export class MapScene extends Phaser.Scene {
   private merging = new Map<string, string>(); // fleet id -> id it merged into (this turn)
   private markers: Phaser.GameObjects.GameObject[] = []; // objective rings + threat labels, rebuilt on refresh
   private knownThreats = new Set<string>();
+  private fog: Phaser.GameObjects.RenderTexture | null = null;
+  private fogSig = '';
 
   // Input / camera state.
   private ptr = { downX: 0, downY: 0, dragging: false, dragFleet: null as string | null, snap: null as string | null, lastClickAt: 0, lastClickId: '' };
@@ -92,6 +100,8 @@ export class MapScene extends Phaser.Scene {
     this.orbiters = [];
     this.preview = null;
     this.markers = [];
+    this.fog = null;
+    this.fogSig = '';
     this.knownThreats = new Set(threats(store.game).map((t) => t.fleetId));
     this.seed = store.game.seed;
     this.turn = store.game.turn;
@@ -170,7 +180,7 @@ export class MapScene extends Phaser.Scene {
       add(`map-${look}`, planetMap(look));
     }
     if (webgl(this)) registerPlanetShader(this);
-    for (const id of ['frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
+    for (const id of ['scout', 'frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
   }
 
   private drawBackground() {
@@ -356,22 +366,26 @@ export class MapScene extends Phaser.Scene {
   private refresh() {
     const { game, selectedSystem, selectedFleet } = store;
     const pos = new Map(game.systems.map((s) => [s.id, s]));
+    const vis = sight();
 
     this.lanes.clear();
     for (const [a, b] of game.lanes) {
       const A = pos.get(a)!;
       const B = pos.get(b)!;
-      const color = A.owner === B.owner ? OWNER_COLOR[A.owner] : 0x5a4630;
+      const [oa, ob] = [knownOwner(game, a, vis), knownOwner(game, b, vis)];
+      const same = !!oa && oa === ob;
+      const color = same ? OWNER_COLOR[oa] : 0x5a4630;
       this.lanes.lineStyle(6, color, 0.07).lineBetween(px(A.x), py(A.y), px(B.x), py(B.y));
-      this.lanes.lineStyle(1.5, color, A.owner === B.owner ? 0.5 : 0.35).lineBetween(px(A.x), py(A.y), px(B.x), py(B.y));
+      this.lanes.lineStyle(1.5, color, same ? 0.5 : 0.35).lineBetween(px(A.x), py(A.y), px(B.x), py(B.y));
     }
 
     for (const sys of game.systems) {
-      this.halos.get(sys.id)!.setTint(OWNER_COLOR[sys.owner]);
-      this.capRings.get(sys.id)?.setTint(OWNER_COLOR[sys.owner]);
+      const color = knownColor(sys.id);
+      this.halos.get(sys.id)!.setTint(color);
+      this.capRings.get(sys.id)?.setTint(color);
       const globe = this.globes.get(sys.id);
-      if (globe) setRim(globe, OWNER_COLOR[sys.owner]);
-      this.shields.get(sys.id)!.setVisible(sys.upgrades.fortress > 0).setTint(OWNER_COLOR[sys.owner]).setAlpha(0.25 + 0.2 * sys.upgrades.fortress);
+      if (globe) setRim(globe, color);
+      this.shields.get(sys.id)!.setVisible(sys.upgrades.fortress > 0 && vis.has(sys.id)).setTint(color).setAlpha(0.25 + 0.2 * sys.upgrades.fortress);
       if (sys.shipyard && !this.orbiters.some((o) => o.id === sys.id)) {
         const x = px(sys.x);
         const y = py(sys.y);
@@ -384,9 +398,14 @@ export class MapScene extends Phaser.Scene {
     if (sel) this.selRing.setPosition(px(sel.x), py(sel.y)).setDisplaySize(radiusOf(sel) * 2 + 22, radiusOf(sel) * 2 + 22);
 
     const alive = new Set(game.fleets.map((f) => f.id));
+    const shownFleets = game.fleets.filter((f) => f.owner === PLAYER || vis.has(f.systemId));
+    const shown = new Set(shownFleets.map((f) => f.id));
     const firstDraw = this.fleets.size === 0;
-    for (const [id, v] of this.fleets) if (!alive.has(id)) this.destroyFleet(id, v);
-    for (const f of game.fleets) {
+    for (const [id, v] of this.fleets) {
+      if (!alive.has(id)) this.destroyFleet(id, v);
+      else if (!shown.has(id)) this.fadeFleet(id, v); // slipped into the fog
+    }
+    for (const f of shownFleets) {
       const v = this.fleets.get(f.id) ?? this.addFleet(f, !firstDraw);
       const sig = JSON.stringify(f.units);
       if (sig !== v.sig) {
@@ -402,6 +421,7 @@ export class MapScene extends Phaser.Scene {
     }
 
     this.drawMarkers();
+    this.drawFog();
     this.input.setDefaultCursor(selectedFleet ? 'crosshair' : ''); // '' falls back to the CSS grab cursor
 
     if (store.focusSystem) {
@@ -420,6 +440,45 @@ export class MapScene extends Phaser.Scene {
     const ang = f.owner === 'league' ? Math.PI + off : -off;
     const r = radiusOf(sys) + 38;
     return { x: px(sys.x) + Math.cos(ang) * r, y: py(sys.y) + Math.sin(ang) * r };
+  }
+
+  private fadeFleet(id: string, v: FleetView) {
+    this.fleets.delete(id);
+    this.tweens.add({ targets: v.box, alpha: 0, duration: 600, onComplete: () => v.box.destroy() });
+  }
+
+  /**
+   * Fog of war: a dark haze over the map, thinned around explored worlds and cleared around
+   * worlds the League sees now. Redrawn only when what we see changes.
+   */
+  private drawFog() {
+    const { game } = store;
+    const vis = sight();
+    const sig = `${[...vis].sort().join()}|${Object.keys(game.intel).length}`;
+    if (sig === this.fogSig) return;
+    this.fogSig = sig;
+    const [x0, y0, w, h] = [-300, -250, W + 600, H + 500];
+    if (!this.fog) {
+      this.fog = this.add.renderTexture(x0, y0, w, h).setOrigin(0).setDepth(14);
+      this.tweens.add({ targets: this.fog, alpha: { from: 1, to: 0.88 }, duration: 4000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    const fog = this.fog;
+    fog.clear();
+    fog.fill(0x060409, 0.9);
+    for (let x = 0; x < w; x += 256) for (let y = 0; y < h; y += 256) fog.draw('fognoise', x, y);
+    const brush = this.make.image({ key: 'glow' }, false);
+    for (const sys of game.systems) {
+      const [x, y] = [px(sys.x) - x0, py(sys.y) - y0];
+      if (vis.has(sys.id)) {
+        brush.setDisplaySize(340, 340).setAlpha(1);
+        fog.erase(brush, x, y);
+        fog.erase(brush, x, y);
+      } else if (game.intel[sys.id]) {
+        brush.setDisplaySize(200, 200).setAlpha(0.55); // explored: thinner fog, last seen state
+        fog.erase(brush, x, y);
+      }
+    }
+    brush.destroy();
   }
 
   private destroyFleet(id: string, v: FleetView) {
@@ -829,10 +888,8 @@ export class MapScene extends Phaser.Scene {
     if (this.ptr.snap && this.preview) {
       const odds = cachedOdds(store.game, f, this.ptr.snap);
       const turns = Math.ceil(this.preview.length / fleetSpeed(store.game, f));
-      this.tip(
-        `<b>${best!.name}</b><br>${turns} turn${turns > 1 ? 's' : ''} · ${odds === null ? 'no enemies' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`}<br><i>Release to send</i>`,
-        p,
-      );
+      const oddsText = !sight().has(this.ptr.snap) ? 'odds unknown (fog)' : odds === null ? 'no enemies' : `<b style="color:${pctColor(odds)}">${Math.round(odds * 100)}% win chance</b>`;
+      this.tip(`<b>${best!.name}</b><br>${turns} turn${turns > 1 ? 's' : ''} · ${oddsText}<br><i>Release to send</i>`, p);
     } else hideTip();
   }
 
@@ -888,6 +945,15 @@ export class MapScene extends Phaser.Scene {
     const fleet = game.fleets.find((f) => f.id === selectedFleet);
     this.preview = fleet && fleet.systemId !== systemId ? findPath(game, fleet.systemId, systemId) : null;
     if (!fleet && systemId === store.selectedSystem) return hideTip(); // its action card is open; don't cover it
+    if (!sight().has(systemId)) {
+      const seen = game.intel[systemId];
+      const fogLines = [`<b>${sys.name}</b>`, seen ? `Last seen turn ${seen.turn}: <span style="color:${OWNER_CSS[seen.owner]}">${FACTION_NAMES[seen.owner]}</span>` : 'Unexplored', '<i>Hidden by the fog. A scout sees 2 lanes.</i>'];
+      if (this.preview && fleet) {
+        const turns = Math.ceil(this.preview.length / fleetSpeed(game, fleet));
+        fogLines.push(`<i>${turns} turn${turns > 1 ? 's' : ''}</i> · odds unknown`);
+      }
+      return this.tip(fogLines.join('<br>'), p);
+    }
     const strength = (o: FactionId) => game.fleets.filter((f) => f.systemId === systemId && f.owner === o).reduce((a, f) => a + unitCount(f.units), 0);
     const lines = [
       `<b>${sys.name}</b>`,
@@ -951,7 +1017,7 @@ export class MapScene extends Phaser.Scene {
     for (const f of store.game.fleets) {
       if (!f.path.length) continue;
       if (f.owner === PLAYER) drawRoute(f.systemId, f.path, 0x9fd1ff, f.id === store.selectedFleet ? 2.5 : 1.5);
-      else drawRoute(f.systemId, f.path, 0xff4a3a, 2.5); // telegraphed machine attack
+      else if (sight().has(f.systemId)) drawRoute(f.systemId, f.path, 0xff4a3a, 2.5); // telegraphed machine attack, if we see the fleet
     }
     const sel = store.game.fleets.find((f) => f.id === (this.ptr.dragFleet ?? store.selectedFleet));
     if (sel && this.preview?.length) drawRoute(sel.systemId, this.preview, 0xffffff, 2);
@@ -963,7 +1029,7 @@ export class MapScene extends Phaser.Scene {
       const end = snap ? { x: px(snap.x), y: py(snap.y) } : this.dragPoint;
       const f = store.game.fleets.find((x) => x.id === this.ptr.dragFleet)!;
       const odds = snap ? cachedOdds(store.game, f, snap.id) : null;
-      const color = !snap ? 0xbfd9ff : odds === null ? 0x9fd1ff : odds >= 0.7 ? 0x8fe39a : odds >= 0.4 ? 0xffd27a : 0xff8a80;
+      const color = !snap ? 0xbfd9ff : odds === null || !sight().has(snap.id) ? 0x9fd1ff : odds >= 0.7 ? 0x8fe39a : odds >= 0.4 ? 0xffd27a : 0xff8a80;
       this.paths.lineStyle(3, color, 0.9).lineBetween(dragView.box.x, dragView.box.y, end.x, end.y);
       this.paths.fillStyle(color, 0.9).fillCircle(end.x, end.y, snap ? 7 + Math.sin(time / 120) * 2 : 4);
     }
