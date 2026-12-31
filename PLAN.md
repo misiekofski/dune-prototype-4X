@@ -2,203 +2,139 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-## 0. Decisions (agreed)
+Current version: **0.8.1** (see `CHANGELOG.md`, also shown in-game from the version button).
+
+## 0. Decisions
 
 | Topic | Decision | Consequence |
 |---|---|---|
-| Goal | Private fan prototype | Dune names are allowed. Hosting stays private (basic auth) and the game is never monetized or listed publicly. |
+| Goal | Private fan prototype | Dune names are allowed. The game is never monetized or listed publicly. |
 | Genre | Turn-based 4X / grand strategy | No real-time netcode. Simulation is deterministic and testable. |
 | Players | Single-player vs AI | No game server. The AI runs in the browser. |
-| Stack | TypeScript, Phaser 3, Vite | One language for simulation, AI, client and tools. |
-| Saves | Browser only (localStorage + file export/import) | No backend and no database. |
-| Hosting | VPS with Docker | One static-site container behind Caddy. |
-| AI | Scripted utility AI, no LLM | No API cost. Works offline. |
-| Scope | 1–2 h session, ~30 systems, 1 scenario | Small content set. Can ship in about 6 milestones. |
+| Stack | TypeScript, Phaser 3, Vite, npm workspaces | One language for simulation, AI and client. |
+| Saves | Browser only (localStorage) | No backend and no database. |
+| Hosting | GitHub Pages on every push to `main`; optional VPS (Docker + Caddy) when its secrets are set | Static files only. |
+| AI | Scripted AI, no LLM | No API cost. Works offline. |
+| Scope | Short campaign (~20–40 turns, 10–20 min), 30 systems, 6 chapters | Replay value comes from difficulty, Legacy unlocks and heroes. |
+| Versioning | SemVer in the root `package.json`, notes in `CHANGELOG.md`, git tag per release | The client shows the version and the notes. |
 
-**If the goal changes to public or commercial**, rename every Dune term into an original setting first. The `content/` data files hold all names, so this is a data change, not a code change.
+**If the goal changes to public or commercial**, rename every Dune term into an original setting first. The `packages/content` data holds all names, so this is a data change, not a code change.
 
-## 1. Gameplay
+## 1. Game design
 
 ### 1.1 Scenario
-The game starts just after Earth is destroyed by atomics. Serena Butler's call for a crusade turns the League of Nobles' war into a holy war.
+The game starts just after Earth is destroyed. Serena Butler's call for a crusade turns the League of Nobles' war into a holy war.
 
-- **League of Nobles** (player): Salusa Secundus is the capital. Rich, divided, slow to mobilize.
-- **Synchronized Worlds** (AI, Omnius): Corrin is the primary. Many robots, no morale. Each world runs an Omnius copy.
-- **Unallied Planets** (neutral): Arrakis, Poritrin, Rossak, IV Anbus. They can be recruited, bribed or conquered. Each gives a unique bonus (spice, Holtzman research, Sorceresses, Zensunni fighters).
+- **League of Nobles** (player): Salusa Secundus is the capital.
+- **Synchronized Worlds** (AI, Omnius): Corrin is the primary.
+- **Unallied worlds** (neutral): conquered by force.
 
-**Win:** destroy the Omnius primary on Corrin.
-**Lose:** Salusa Secundus falls, or Zeal collapses (the League sues for peace).
+**Win:** capture Corrin. **Lose:** Salusa Secundus falls.
 
-### 1.2 Map
-- About 30 star systems on a graph of space lanes. A seed produces the map, with a fixed layout for named key worlds.
-- Each system has: owner, population, industry, defenses, a trait (spice, shipyard, slave population, and so on).
-- **Foldspace** (Holtzman/Norma Cenva tech) unlocks long jumps between non-adjacent systems. Each jump has a % chance of ship loss.
+### 1.2 What the game has now
+- **Map:** 30 systems from a seed, named key worlds, both sides start with 6 worlds on their own side.
+- **Campaign:** 6 chapters with objectives and rewards, machine aggression rising per chapter, a story card per chapter.
+- **Heroes:** Serena, Xavier, Vorian, Norma, and Iblis (unlocked through Legacy). Each has a homeworld, a starting bonus and quotes.
+- **Economy:** production with fleet upkeep, three world upgrades (Industrial Complex, Shield Fortress, Orbital Shipyard), garrisons that regrow.
+- **Research:** 9 techs in 3 branches (Holtzman, Industry, Faith); each tech raises the cost of the next. Unlocks the Siege Monitor and the Zealot Ram.
+- **Zeal:** a 0–100 meter in four bands with production and damage effects; it always drifts back toward 50.
+- **Story dilemmas:** 12 decisions, one about every 3 turns, with a reroll perk.
+- **Combat:** auto-resolved, 3 rounds, Holtzman shields reduce machine damage. Fleets meeting head-on in a lane fight there.
+- **Battle playback:** League battles replay round by round on the map, with a battle report in the panel. It can be skipped or set to quick.
+- **Fog of war:** the League sees its worlds, its fleets and one lane beyond. The Pathfinder Skiff scout sees 2 lanes. Explored worlds keep their last known owner; unexplored worlds and lanes are hidden. Omnius is not fogged.
+- **Titans:** Barbarossa, Juno and Agamemnon arrive as boss fleets in chapters 3–5, each with an ability; killing one pays out.
+- **Opponent (`packages/ai`):** builds at the yard nearest its staging world, defends threatened worlds, strikes by target value and odds, gathers fleets before striking, makes a last stand at Corrin. Its attack routes are shown one turn ahead.
+- **Difficulty:** 5 levels (Recruit to Jihad), each unlocked by winning the one before. Higher levels give the machines more income, attack and starting fleets.
+- **Meta progression (kept across campaigns):** Legacy points and 8 perks, 17 achievements, a 23-entry codex.
+- **Advisor:** the hero gives one next-step tip and warns about threats. `battleOdds` (Monte Carlo over the real combat code) shows win chances.
+- **Presentation:** procedural art drawn in code (shader planets, ship models, Titan warframes), a vignette, particle effects, synthesized sound, icon-first panels with tooltips.
 
-### 1.3 Resources
-| Resource | Side | Use |
-|---|---|---|
-| Solari | League | Build, bribe the Unallied |
-| Industry | Both (local per system) | Production speed |
-| Manpower | League | Crew, armies |
-| **Zeal** | League (global, 0–100) | Core mechanic, see 1.4 |
-| Spice | League (after Arrakis) | Research boost, faster foldspace navigation |
-| Compute | Machines | Machine research and adaptation |
-
-### 1.4 Signature mechanics
-These four mechanics make the game feel like the Jihad, not a generic 4X.
-
-1. **Zeal vs Stability.** Martyrdom, atrocities and Serena's speeches raise Zeal. High Zeal gives cheap fanatic units, a production bonus and permission to use atomics. Above 80, Zeal causes unrest, purges of thinking-machine "collaborators" and anger among the Unallied. Below 20, nobles defect. The player is always steering this dial.
-2. **Omnius update cycle.** Machine worlds do not share knowledge instantly. Update ships (Seurat/Vorian) travel along lanes and sync each world's Omnius. Killing update ships keeps the machine worlds out of date. Out-of-date worlds lose adaptation bonuses and act more stupidly.
-3. **Machine adaptation.** Each tactic the League uses (shield fleets, atomic strikes, ground assault, sabotage) increases the machine counter-modifier against it. The modifier spreads only through the update cycle. This forces the player to vary tactics and link mechanics 2 and 3.
-4. **Atomics and the Great Purge.** Atomics wipe a synchronized world: the Omnius copy, robots and the human slaves. Zeal rises, Unallied relations fall, and the world is lost for a long time. They are powerful, and their cost is moral, not resource-based.
-
-Optional (M5+): **Holtzman shields + lasguns** can trigger a pseudo-atomic explosion when they interact. This is a risky combat choice.
-
-### 1.5 Turn structure
-1. **Orders phase**: the player gives orders (move fleets, build, research, diplomacy, special actions).
-2. **AI phase**: the Omnius AI gives its orders from the same command API.
-3. **Resolution** (deterministic, fixed order): movement, combat, invasions, production, research, Zeal/stability, update-ship sync, events.
-4. Turn report: battle summaries, events, Omnius messages (handwritten text).
-
-### 1.6 Combat
-Combat is auto-resolved per system and shown in a report. There is no tactical mini-game in this scope.
-- Units have attack, hull and shields, plus tags (`shielded`, `robotic`, `fanatic`, `atomic`).
-- Combat runs 3 rounds. Damage = attack × counter modifiers (adaptation) × seeded RNG roll.
-- The shield rule: kinetic weapons get large penalties against `shielded`, and machines adapt over time.
-
-### 1.7 Content (for scope)
-About 10 unit types per side, about 20 techs in 3 short trees (Holtzman, Industry, Faith), about 30 events, and 5 named characters with passive effects (Serena, Iblis Ginjo, Vorian Atreides, Xavier Harkonnen, Norma Cenva). Erasmus and Seurat act as machine "characters" that trigger events.
+### 1.3 Original design ideas: status
+| Idea | Status |
+|---|---|
+| Zeal vs stability | Done (simplified: no defections, no atomics permission) |
+| Omnius update cycle (update ships sync machine worlds) | Not started |
+| Machine adaptation to League tactics | Not started |
+| Atomics and the Great Purge | Not started |
+| Holtzman shield + lasgun explosion | Not started |
+| Foldspace | Done as a tech (+1 lane per turn), no long jumps |
+| Unallied diplomacy (recruit, bribe) | Not started; unallied worlds are conquered |
+| Resources beyond production (Solari, manpower, spice, compute) | Not planned; a single production resource keeps the game fast |
+| Erasmus and Seurat as event characters | Only in story text |
 
 ## 2. Architecture
 
-### 2.1 Repository layout (npm workspaces; pnpm was not installed, and npm needs nothing extra)
+### 2.1 Repository layout (npm workspaces)
 ```
 packages/
   sim/       pure TS game rules. No DOM, no Phaser, no Date.now, no Math.random.
-  ai/        Omnius utility AI. Reads state, returns commands. Depends on sim only.
-  content/   JSON/TS data: units, techs, events, map template, texts.
+  ai/        Omnius AI. Reads state, returns commands. Depends on sim only.
+  content/   data: units, techs, chapters, events, heroes, Titans, perks, codex, texts.
 apps/
-  client/    Vite + Phaser 3 (galaxy map) + DOM/Preact panels (UI).
-tools/
-  balance/   Node CLI that runs N AI-vs-AI games headless and prints win rates and turn counts.
+  client/    Vite + Phaser 3 (galaxy map, battle playback) + DOM panels.
+deploy/      Docker Compose + Caddyfile for the optional VPS.
 ```
 
 ### 2.2 Simulation core (`packages/sim`)
-- `GameState` is one plain JSON-serializable object. It includes `rngState`, `turn` and `version`.
-- API:
-  - `validate(state, cmd): Error | null`
-  - `applyCommand(state, cmd): GameState` (orders phase, pure)
-  - `resolveTurn(state): { state, report }` (pure, deterministic)
-- Seeded PRNG (mulberry32) whose state lives in `GameState`. The same seed and command log always give the same game.
-- Consequences:
-  - Save = state JSON.
-  - Replay and bug reports = seed + command log.
-  - A future multiplayer server can run the same `sim` package unchanged.
-- No ECS and no event bus. Thirty systems and a few hundred units fit in plain arrays and maps.
+- `GameState` is one plain JSON-serializable object with its own RNG state, `turn` and `version` (now 9; older saves are dropped).
+- API: `validate`, `applyCommand`, `resolveTurn` (pure, deterministic), plus helpers such as `battleOdds`, `visibleSystems` and `fleetSpeed`.
+- `TurnReport` carries structured data for the client: moves, battles, battle logs per round, captures, Titans spawned and slain.
+- Same seed + same commands always give the same game (golden replay hash test).
 
-### 2.3 AI (`packages/ai`)
-- Utility AI: each turn it scores goals (defend core, expand into weak neighbours, strike League capital, hunt fanatic stacks, protect update ships). It assigns fleets to goals by best score, then emits normal commands.
-- Difficulty = scoring weights + resource bonus.
-- Runs in a Web Worker, so the UI never freezes.
-- `tools/balance` runs the AI against a simple scripted League bot to catch broken balance.
+### 2.3 Client (`apps/client`)
+- **Phaser 3** map: `map.ts` (scene, input, turn animation, fog), `battle.ts` (playback), `fx.ts` (planet shader), `art.ts` (procedural textures).
+- **DOM panels:** `panel.ts`, `actioncard.ts`, `intro.ts` (story, hero choice, decisions, Titan cards), `meta.ts` (Legacy, codex, achievements, release notes).
+- `store.ts` holds `GameState` + UI state, filters each turn report through the fog, and auto-saves to `localStorage` (`jihad.autosave`). Meta progress is stored separately (`jihad.meta`).
 
-### 2.4 Client (`apps/client`)
-- **Phaser 3**: galaxy map (systems, lanes, fleets, selection, movement arrows, battle markers), camera pan and zoom.
-- **DOM panels** (plain template strings for now; add Preact only when the panels get stateful): system panel, fleet panel, research, Zeal meter, turn report, event dialogs. HTML is easier for text-heavy UI than canvas.
-- One store holds `GameState` + UI state. The UI sends commands to `sim.applyCommand`, and the map re-renders from state.
-- Art: placeholder shapes and icons first. Free/CC0 assets or generated art later.
-
-### 2.5 Saves
-- Auto-save after each turn to `localStorage`. A 30-system state is well under 1 MB.
-- Manual save slots, plus `Export .json` / `Import .json`.
-- Imported files are a trust boundary. Validate them with Zod and run `version`-based migrations before loading.
-
-### 2.6 Testing
-- Vitest unit tests on `sim`: combat math, Zeal thresholds, update-cycle propagation, adaptation.
-- Golden replay test: a fixed seed + command log must produce a fixed final-state hash. This catches accidental non-determinism.
-- `tools/balance` runs in CI on a small sample (for example 50 games) and fails on a crash or an infinite game.
+### 2.4 Testing
+- Vitest: 49 tests on sim rules (combat, fog, Titans, research, lanes, zeal, upkeep), the AI and campaign balance (a careful bot over 10 seeds per difficulty).
+- Golden replay test: a fixed seed + commands must produce a fixed state hash.
+- Manual QA tooling: headless Chrome driven over the DevTools protocol, playing full games through the real UI and taking screenshots. It is heavy: run one game at a time.
 
 ## 3. Deployment
+- CI (`.github/workflows/ci.yml`) on push to `main`: typecheck, tests, build, deploy to GitHub Pages. An rsync step to a VPS runs only when `VPS_HOST` and its secrets are set.
+- Release: bump `version` in `package.json`, add a section to `CHANGELOG.md`, commit, tag `vX.Y.Z`, push.
 
-### 3.1 Target
-The build is static files only (`apps/client/dist`). Nothing runs on the server except a web server.
+## 4. Progress
 
-```
-VPS (Docker)
- └─ caddy:2-alpine  (auto TLS via Let's Encrypt, basic auth, serves /srv)
-     └─ volume: ./site  <- rsync'd dist/
-```
-
-- **Basic auth stays on** because this is a private fan project using Dune IP.
-- If the VPS already runs a reverse proxy (Traefik/nginx/Caddy), skip this container. Add one site block that serves the `dist/` folder.
-
-### 3.2 Files
-`deploy/docker-compose.yml`:
-```yaml
-services:
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./site:/srv:ro
-      - caddy_data:/data
-volumes:
-  caddy_data:
-```
-
-`deploy/Caddyfile`:
-```
-jihad.example.com {
-    basic_auth {
-        player <bcrypt-hash from `caddy hash-password`>
-    }
-    root * /srv
-    file_server
-    encode gzip zstd
-}
-```
-
-### 3.3 CI/CD (GitHub Actions)
-1. On push to `main`: `pnpm install`, `pnpm test`, `pnpm build`.
-2. `rsync -az --delete apps/client/dist/ deploy@vps:/opt/jihad/site/` with an SSH key stored as a repository secret.
-3. No image build and no restart are needed. Caddy serves the new files immediately.
-
-Before step 2 works, do one-time VPS setup: create a `deploy` user, add its SSH key, copy `deploy/` to `/opt/jihad`, run `docker compose up -d`, and point a DNS record at the VPS.
-
-### 3.4 Later options (not in scope)
-- Cloud saves: a small Node/Hono API + SQLite in the same compose file.
-- Multiplayer: a Node WebSocket server running `packages/sim` as the authority.
-- A free CDN host (Cloudflare Pages) instead of the VPS: same `dist/`, change only the deploy step.
-
-## 4. Milestones
-
-| # | Milestone | Done when |
+| Version | Date | Highlights |
 |---|---|---|
-| M0 | Scaffold: pnpm workspace, Vite + Phaser hello-map, Vitest, CI, VPS deploy | A blank map is live behind basic auth |
-| M1 | Sim core: map generation, fleets, movement, combat, seeded RNG, replay hash test | Headless game runs to completion in tests |
-| M2 | Playable client: render map, select, move, end turn, turn report | Player can move and fight against an idle enemy |
-| M3 | Economy: production, research, Solari/Manpower, Zeal meter and thresholds | Full League economy loop works |
-| M4 | Omnius AI: utility AI in a Web Worker, balance CLI | AI wins some games against the bot. No crashes in 50 runs. |
-| M5 | Jihad mechanics: update ships, adaptation, atomics, Unallied diplomacy, foldspace, events, characters | All four signature mechanics are in and tested |
-| M6 | Polish: saves + import/export, tutorial text, audio/art pass, balance | A full 1–2 h game is fun from start to finish |
+| 0.1–0.3 | 2026-12-28 | Scaffold, sim core, playable map, economy, campaign, heroes, events, achievements, codex, AI tuning |
+| 0.4.0 | 2026-12-30 | Research tree, Legacy perks, difficulty ladder, smarter Omnius, leaner icon UI |
+| 0.4.1 | 2026-12-30 | Head-on lane battles |
+| 0.4.2 | 2026-12-30 | QA fixes: upkeep, rising tech costs, Zeal drift, fairer maps, click reliability |
+| 0.5.0 | 2026-12-31 | Shader planets, battle/capture effects, meteors, versioning and in-game release notes |
+| 0.6.0 | 2026-12-31 | Fog of war, Pathfinder Skiff |
+| 0.7.0 | 2026-12-31 | Battle playback and battle report |
+| 0.8.0 | 2026-12-31 | Titans: Barbarossa, Juno, Agamemnon |
+| 0.8.1 | 2026-12-31 | Fog hides unexplored worlds and lanes |
 
-Deploy happens on every push from M0 onward, so each milestone is playable on the VPS.
+## 5. Next
 
-### Progress (2026-12-28)
-- M0–M2 done, plus early extras: procedural art (planets, 4 ship models, effects), turn animations, synthesized sound effects, tooltips, keyboard shortcuts, toasts.
-- Story: 3-chapter prologue and 4 heroes (Serena, Xavier, Vorian, Norma), each with a homeworld and a starting bonus (`content/HEROES`).
-- A greedy stand-in machine AI (`packages/ai`) builds and attacks. M4 replaces it with the utility AI.
-- Guided campaign (`content/CHAPTERS`): 6 chapters with objectives and rewards. Machine aggression and income rise per chapter (passive, defend, raid, assault).
-- The machine AI plans right after a turn resolves, so its routes are telegraphed one turn ahead. The hero advisor gives a next-step tip, and `battleOdds` (Monte Carlo over the real combat code) gives win chances.
-- Idle fleets in the same system auto-merge. A campaign balance test (`packages/ai/src/campaign.test.ts`) has a gather-and-strike bot win all 5 seeds in 13–19 turns.
-- Planet development: Industrial Complex, Shield Fortress, Orbital Shipyard (one project per world per turn, buildings survive capture). Garrisons regrow +1 per turn.
-- Zeal meter (0–100, four bands with production and damage effects) and 12 story dilemmas, one every 3 turns (`content/EVENTS`, `sim/events.ts`).
-- 15 achievements and a 20-entry lore codex, both kept across campaigns in localStorage (`jihad.meta`). Unlock checks live in `client/meta.ts`.
-- Saves are now `version: 6`. Older saves are dropped. Meta progress is stored separately and survives that.
+### 5.1 Fix first
+1. **Late-game stalemate.** In one test game the League economy collapsed (8 worlds, production near 0 after upkeep) while Omnius hoarded 498 ships at Corrin, and nobody could win. Options: cap the machines' last-stand hoarding, let Omnius attack when it is overwhelmingly strong, scale upkeep down when the League is losing, add a turn limit with a defeat.
+2. **Re-measure the difficulty ladder.** Fog of war and the Titans both make the game harder; the last full measurement (Recruit 17/20 … Jihad 0/20) predates them. Norma looked too strong on Veteran.
+3. **Full QA run** of several games through the real UI after the fixes, one game at a time (the last run was stopped for low memory).
+4. **Routes through unexplored space** are still drawn under the haze; hide those segments.
 
-## 5. Open questions (decide later, not blocking M0–M2)
-- Art direction: minimal vector "war-room" map vs illustrated planets.
-- Can the player also play the machine side? The sim supports this, but the AI would then need a League side.
-- Domain name for the VPS.
+### 5.2 Gameplay
+- **Omnius update cycle + fog for Omnius:** machine worlds only know what the last update ship told them. Killing update ships blinds them. Gives fog meaning for both sides.
+- **Machine adaptation:** each League tactic (shield fleets, rams, sieges) raises a machine counter-bonus that spreads with update ships.
+- **Lasgun + shield explosion:** a risky lasgun tech that can wipe both fleets in a battle.
+- **Fleet orders:** stance (attack / hold / retreat below X% odds) and fleet splitting (fleets can only merge today).
+- **Two-step conquest:** win the orbit, then besiege for 1–3 turns with a progress ring; the defender can send relief.
+- **Unallied diplomacy:** recruit or bribe neutral worlds instead of conquering them; each gives a unique bonus (spice, Sorceresses, Holtzman).
+- **Atomics:** wipe a machine world at a Zeal and reputation cost.
+
+### 5.3 Presentation
+- Music (ambient track per chapter), lane particles in the owner's colour, smoke on damaged fleets, planetary guns during battles.
+- Hero portraits on the advisor and story cards.
+
+### 5.4 Technical
+- Save export/import as a file, validated before loading, with version migrations instead of dropping old saves.
+- Move the AI to a Web Worker if turns start to stall.
+- The client bundle is 1.6 MB (mostly Phaser); split it if load time matters.
+
+## 6. Open questions
+- **Hosting is public.** The game runs on a public GitHub Pages URL, while the original decision was private hosting behind basic auth because of the Dune IP. Either accept that, make the repository and Pages private, or deploy only to the VPS with basic auth.
+- Can the player also play the machine side? The sim supports it, but the AI would need a League side.
