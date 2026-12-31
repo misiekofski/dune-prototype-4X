@@ -88,7 +88,8 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
   for (const s of systems) s.maxDefense = s.defense;
 
   const state: GameState = {
-    version: 9,
+    version: 10,
+    tacticUse: {},
     titansSlain: [],
     intel: {},
     difficulty,

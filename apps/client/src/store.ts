@@ -137,7 +137,7 @@ function fresh(hero?: HeroId, difficulty = 0): Store {
 function load(): Store | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    if (data?.game?.version !== 9) return null; // older saves are dropped
+    if (data?.game?.version !== 10) return null; // older saves are dropped
     return { game: data.game, report: data.report ?? null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
   } catch {
     return null;

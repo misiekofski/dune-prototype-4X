@@ -2,6 +2,22 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.10.0 (2026-12-31)
+
+### New: battle tactics
+- Every fleet can carry a battle tactic. Click a fleet and pick one on the orders bar at the bottom of the map. Click it again to clear it.
+  - ➶ **Barrage**: +30% damage in round 1.
+  - ⛨ **Holtzman Wall**: −40% damage taken in rounds 1–2, −20% damage dealt.
+  - ⚔ **Boarding**: +50% damage in round 3.
+  - ✠ **Zealot Sacrifice**: +25% damage, costs 4 Zeal per battle, never countered.
+- Barrage beats Boarding, Boarding beats the Wall, the Wall beats Barrage. A countered tactic gives no bonus, and the side that countered it deals +15% damage.
+- Omnius picks tactics too, and it learns: most of its fleets choose the counter to the tactic you have used most. It also has its own Overclock: +30% damage, +20% damage taken.
+- You only see Omnius's tactic once the battle starts: in the playback ("COUNTERED!") and in the battle report, where a countered tactic is struck through.
+- Win chances shown on the map do not include tactics.
+
+### Note
+- Saves from 0.9.0 cannot be loaded. Start a new campaign.
+
 ## 0.9.0 (2026-12-31)
 
 ### New: 3D map (preview)

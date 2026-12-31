@@ -1,4 +1,4 @@
-import { ASSEMBLY_DISCOUNT, EVENTS, TECH_COST_GROWTH, TECHS, UNITS, UPGRADES, type FactionId, type TechId, type UnitId, type UpgradeId } from '@jihad/content';
+import { ASSEMBLY_DISCOUNT, EVENTS, TECH_COST_GROWTH, TECHS, UNITS, UPGRADES, type FactionId, type TechId, type UnitId, type UpgradeId, TACTICS, tacticAllowed } from '@jihad/content';
 import { applyEffects, rerollEvent } from './events';
 import { findPath } from './graph';
 import type { Command, GameState, StarSystem } from './types';
@@ -68,6 +68,13 @@ export function validate(s: GameState, faction: FactionId, cmd: Command): string
       return faction === 'league' ? techBlocked(s, cmd.tech) : 'Only the League researches.';
     case 'reroll':
       return faction === 'league' && s.pendingEvent && s.rerolls > 0 ? null : 'No counsel left.';
+    case 'tactic': {
+      const f = s.fleets.find((x) => x.id === cmd.fleetId);
+      if (!f || f.owner !== faction) return 'Not your fleet.';
+      if (cmd.tactic === null) return null;
+      const t = TACTICS.find((x) => x.id === cmd.tactic);
+      return t && tacticAllowed(t, faction) ? null : 'Unknown tactic.';
+    }
     default:
       return 'Unknown command.';
   }
@@ -89,6 +96,10 @@ export function applyCommand(prev: GameState, faction: FactionId, cmd: Command):
   } else if (cmd.type === 'research') {
     s.production.league -= techCost(s, cmd.tech);
     s.research = cmd.tech;
+  } else if (cmd.type === 'tactic') {
+    const f = s.fleets.find((x) => x.id === cmd.fleetId)!;
+    if (cmd.tactic) f.tactic = cmd.tactic;
+    else delete f.tactic;
   } else if (cmd.type === 'reroll') {
     s.rerolls--;
     rerollEvent(s);

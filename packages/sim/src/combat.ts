@@ -1,4 +1,4 @@
-import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, TITAN_COMMAND, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, TACTICS, TACTIC_COUNTER_BONUS, TITAN_COMMAND, UNITS, zealBand, type FactionId, type TacticDef, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
 import type { BattleLog, Fleet, GameState, Units } from './types';
@@ -80,7 +80,34 @@ function fight(
 ): number | null {
   let garrisonLeft: number | null = null;
   const before = new Map([...sides].map(([f, u]) => [f, { ...u }]));
-  const record: BattleLog | null = log ? { at: log.at, sides: [...sides].map(([faction, u]) => ({ faction, start: { ...u } })), rounds: [] } : null;
+  // Each side fights with the tactic of its biggest fleet here; a garrison alone has none.
+  const tactic = new Map<FactionId, TacticDef>();
+  for (const f of sides.keys()) {
+    const lead = here.filter((x) => x.owner === f && x.tactic).sort((a, b) => unitCount(b.units) - unitCount(a.units))[0];
+    const t = lead && TACTICS.find((x) => x.id === lead.tactic);
+    if (t) tactic.set(f, t);
+  }
+  const countered = new Set<FactionId>();
+  for (const [f, t] of tactic) for (const [g, u] of tactic) if (f !== g && t.counters === u.id) countered.add(g);
+  for (const f of countered) tactic.delete(f); // a countered tactic gives nothing
+  const counterBonus = (f: FactionId) => ([...countered].some((g) => g !== f) && tactic.has(f) ? 1 + TACTIC_COUNTER_BONUS : 1);
+  for (const [f, t] of tactic) if (t.zealCost && f === 'league') s.zeal -= t.zealCost;
+  if (sides.has('league')) {
+    const used = here.filter((x) => x.owner === 'league' && x.tactic).sort((a, b) => unitCount(b.units) - unitCount(a.units))[0]?.tactic;
+    if (used) s.tacticUse[used] = (s.tacticUse[used] ?? 0) + 1; // Omnius watches and learns
+  }
+  const record: BattleLog | null = log
+    ? {
+        at: log.at,
+        sides: [...sides].map(([faction, u]) => ({ faction, start: { ...u } })),
+        rounds: [],
+        tactics: Object.fromEntries([...sides.keys()].flatMap((f) => {
+          const lead = here.filter((x) => x.owner === f && x.tactic).sort((a, b) => unitCount(b.units) - unitCount(a.units))[0];
+          return lead?.tactic ? [[f, lead.tactic]] : [];
+        })),
+        countered: [...countered],
+      }
+    : null;
   // Owner first, so attackers always hit the defender before each other.
   const order = [...sides.keys()].sort((a, b) => Number(b === owner) - Number(a === owner));
 
@@ -95,6 +122,9 @@ function fight(
         s.attackBonus[f] *
         (f === 'league' ? zealBand(s.zeal).attack : 1) *
         ((sides.get(f)!.agamemnon ?? 0) > 0 ? 1 + TITAN_COMMAND : 1) * // Agamemnon commands
+        (tactic.get(f)?.dealt[round] ?? 1) *
+        (tactic.get(alive.find((o) => o !== f)!)?.taken[round] ?? 1) *
+        counterBonus(f) *
         (0.8 + 0.4 * nextRandom(s)),
       robotic: isRobotic(sides.get(f)!),
     }));

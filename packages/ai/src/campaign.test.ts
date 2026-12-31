@@ -60,10 +60,18 @@ export function leagueBot(s: GameState): Command[] {
   return cmds;
 }
 
+const BOT_TACTICS = ['barrage', 'wall', 'boarding'] as const;
+/** Each League fleet takes a tactic, rotating by turn, so Omnius has no single favourite to counter. */
+export function botTactics(s: GameState): Command[] {
+  return s.fleets
+    .filter((f) => f.owner === 'league')
+    .map((f, i) => ({ type: 'tactic' as const, fleetId: f.id, tactic: BOT_TACTICS[(s.turn + i) % 3] }));
+}
+
 export function playCampaign(seed: number, difficulty: number, maxTurns = 150) {
   let s = newGame(seed, 'serena', { difficulty });
   for (let t = 0; t < maxTurns && !s.winner; t++) {
-    for (const c of leagueBot(s)) s = applyCommand(s, 'league', c);
+    for (const c of [...leagueBot(s), ...botTactics(s)]) s = applyCommand(s, 'league', c);
     s = resolveTurn(s).state;
     for (const c of planMachines(s)) s = applyCommand(s, 'machines', c);
   }

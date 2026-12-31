@@ -23,8 +23,9 @@ export function battleOdds(s: GameState, faction: FactionId, units: Units, syste
     const t: GameState = {
       ...s,
       rng: (s.rng ^ Math.imul(i + 1, 0x9e3779b1)) | 0,
+      tacticUse: {}, // simulated battles must not count as real ones
       systems: s.systems.map((x) => (x.id === systemId ? { ...x } : x)),
-      fleets: [...defenders.map((f) => ({ ...f, units: { ...f.units } })), probe],
+      fleets: [...defenders.map((f) => ({ ...f, units: { ...f.units }, tactic: undefined })), probe],
     };
     for (let turn = 0; turn < SIEGE_TURNS; turn++) resolveCombat(t, systemId, []);
     const target = t.systems.find((x) => x.id === systemId)!;

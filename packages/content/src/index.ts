@@ -72,6 +72,32 @@ export const TITANS: TitanDef[] = [
     escort: { warship: 2, robotShip: 4 },
   },
 ];
+// ---- Battle tactics ----
+// Each fleet carries one. Barrage beats Boarding, Boarding beats the Wall, the Wall beats Barrage.
+// A countered tactic gives no bonus, and the side that countered it hits harder.
+export type TacticId = 'barrage' | 'wall' | 'boarding' | 'sacrifice' | 'overclock';
+export interface TacticDef {
+  id: TacticId;
+  name: string;
+  icon: string;
+  desc: string;
+  faction: FactionId; // who may use it
+  counters?: TacticId;
+  dealt: [number, number, number]; // damage multiplier per round
+  taken: [number, number, number]; // damage received multiplier per round
+  zealCost?: number; // per battle fought
+}
+export const TACTICS: TacticDef[] = [
+  { id: 'barrage', name: 'Barrage', icon: '➶', faction: 'league', counters: 'boarding', dealt: [1.3, 1, 1], taken: [1, 1, 1], desc: 'Open with every gun: +30% damage in round 1.' },
+  { id: 'wall', name: 'Holtzman Wall', icon: '⛨', faction: 'league', counters: 'barrage', dealt: [0.8, 0.8, 0.8], taken: [0.6, 0.6, 1], desc: 'Shields up: −40% damage taken in rounds 1–2, −20% damage dealt.' },
+  { id: 'boarding', name: 'Boarding', icon: '⚔', faction: 'league', counters: 'wall', dealt: [1, 1, 1.5], taken: [1, 1, 1], desc: 'Close in and board: +50% damage in round 3.' },
+  { id: 'sacrifice', name: 'Zealot Sacrifice', icon: '✠', faction: 'league', dealt: [1.25, 1.25, 1.25], taken: [1, 1, 1], zealCost: 4, desc: 'Martyrs ram the enemy: +25% damage, costs 4 Zeal per battle. Never countered.' },
+  { id: 'overclock', name: 'Overclock', icon: '⚡', faction: 'machines', dealt: [1.3, 1.3, 1.3], taken: [1.2, 1.2, 1.2], desc: 'Machines run past safe limits: +30% damage, +20% damage taken.' },
+];
+export const TACTIC_COUNTER_BONUS = 0.15; // extra damage for the side that counters
+/** The machines use the three core tactics too, plus Overclock. */
+export const tacticAllowed = (t: TacticDef, faction: FactionId) => t.faction === faction || (faction === 'machines' && t.counters !== undefined);
+
 export const TITAN_COMMAND = 0.25; // Agamemnon's damage bonus for his side
 export const TITAN_REWARD = { production: 20, zeal: 8, legacy: 3 }; // per Titan destroyed
 

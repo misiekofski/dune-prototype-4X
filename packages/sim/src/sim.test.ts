@@ -503,3 +503,44 @@ describe('titans', () => {
     expect(resolveTurn(state).report.titans.slain).toEqual([]);
   });
 });
+
+describe('battle tactics', () => {
+  const duel = (league?: 'barrage' | 'wall' | 'boarding' | 'sacrifice', machines?: 'barrage' | 'wall' | 'boarding' | 'overclock') => {
+    const s = newGame(7);
+    const target = neighbors(s, 'salusa')[0];
+    Object.assign(getSystem(s, target), { owner: 'unallied', defense: 0 });
+    s.fleets.push({ id: 'm', owner: 'machines', systemId: target, units: { robotShip: 8 }, path: [], ...(machines ? { tactic: machines } : {}) });
+    s.fleets.push({ id: 'l', owner: 'league', systemId: target, units: { frigate: 8 }, path: [], ...(league ? { tactic: league } : {}) });
+    const { state, report } = resolveTurn(s);
+    return { state, log: report.battleLogs.find((l) => l.at === target)!, before: s };
+  };
+
+  it('a countering tactic cancels the other one and is recorded', () => {
+    const { log } = duel('barrage', 'wall'); // the Wall beats Barrage
+    expect(log.tactics).toEqual({ machines: 'wall', league: 'barrage' });
+    expect(log.countered).toEqual(['league']);
+  });
+
+  it('tactics change the outcome', () => {
+    const lost = (r: ReturnType<typeof duel>) => r.log.rounds[0].machines?.robotShip ?? 0;
+    expect(lost(duel('barrage'))).toBeGreaterThanOrEqual(lost(duel()));
+    expect(lost(duel('barrage', 'wall'))).toBeLessThanOrEqual(lost(duel('barrage')));
+  });
+
+  it('Zealot Sacrifice costs Zeal, and Omnius counts the tactics the League uses', () => {
+    const plain = duel();
+    const zealots = duel('sacrifice');
+    expect(zealots.state.zeal).toBeLessThan(plain.state.zeal);
+    expect(duel('boarding').state.tacticUse).toEqual({ boarding: 1 });
+  });
+
+  it('validates who may use which tactic', () => {
+    const s = newGame(7);
+    const league = s.fleets.find((x) => x.owner === 'league')!.id;
+    const machine = s.fleets.find((x) => x.owner === 'machines')!.id;
+    expect(applyCommand(s, 'league', { type: 'tactic', fleetId: league, tactic: 'wall' }).fleets.find((x) => x.id === league)!.tactic).toBe('wall');
+    expect(() => applyCommand(s, 'league', { type: 'tactic', fleetId: league, tactic: 'overclock' })).toThrow();
+    expect(() => applyCommand(s, 'machines', { type: 'tactic', fleetId: machine, tactic: 'sacrifice' })).toThrow();
+    expect(() => applyCommand(s, 'league', { type: 'tactic', fleetId: machine, tactic: 'wall' })).toThrow();
+  });
+});

@@ -1,14 +1,14 @@
 // Battle playback: a small window over the battle site where the two sides trade fire round by round,
 // replaying the losses the sim recorded. Purely visual: the outcome is already decided.
 import Phaser from 'phaser';
-import { FACTION_NAMES, UNITS, type FactionId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, TACTICS, UNITS, type FactionId, type UnitId } from '@jihad/content';
 import { entries, unitCount, type BattleLog, type Units } from '@jihad/sim';
 import { sfx } from './sfx';
 export { battleMode, logSize, lossesOf, toggleBattleMode } from './battlelog';
 
 const ADD = Phaser.BlendModes.ADD;
 const PANEL_W = 340;
-const PANEL_H = 170;
+const PANEL_H = 196;
 const ICONS_PER_SIDE = 10;
 const ROUND_MS = 600;
 const FIRE_MS = 360; // shots fly during this part of a round, losses follow
@@ -80,6 +80,17 @@ export function playBattle(scene: Phaser.Scene, log: BattleLog, cx: number, cy: 
     .text(0, -PANEL_H / 2 + 8, title, { fontFamily: 'Cinzel, Georgia, serif', fontSize: '13px', fontStyle: 'bold', color: '#e8d39a' })
     .setOrigin(0.5, 0);
   box.add([bg, head]);
+  const tacName = (f: FactionId) => {
+    const t = TACTICS.find((x) => x.id === log.tactics?.[f]);
+    return t ? `${t.icon} ${t.name}${log.countered?.includes(f) ? ' ✗' : ''}` : 'Line of battle';
+  };
+  const other = log.sides.find((x) => x.faction !== player)?.faction ?? log.sides[1]?.faction;
+  if (log.tactics && Object.keys(log.tactics).length) {
+    const sub = scene.add
+      .text(0, -PANEL_H / 2 + 26, `${tacName(player)}  vs  ${other ? tacName(other) : ''}`, { fontFamily: 'Barlow Semi Condensed, sans-serif', fontSize: '12px', color: '#cfc2a4' })
+      .setOrigin(0.5, 0);
+    box.add(sub);
+  }
 
   // Sides: the player on the left, everyone else on the right.
   const left = log.sides.filter((s) => s.faction === player);
@@ -97,7 +108,7 @@ export function playBattle(scene: Phaser.Scene, log: BattleLog, cx: number, cy: 
           const col = Math.floor(slot / 5);
           const row = slot % 5;
           const x = dir * (40 + col * 46 + (row % 2) * 12);
-          const y = -46 + row * 21;
+          const y = -40 + row * 22; // below the title and the tactics line
           const titan = UNITS[unit].tags.includes('titan');
           const big = unit === 'ballista' || unit === 'warship' || unit === 'monitor';
           const key = unit === 'garrison' ? 'ring' : `ship-${unit}`;
@@ -212,6 +223,18 @@ export function playBattle(scene: Phaser.Scene, log: BattleLog, cx: number, cy: 
 
   // Script: fade in, then each recorded round: volleys, then losses. Then the verdict.
   scene.tweens.add({ targets: box, alpha: 1, scale: 1, duration: 260, ease: 'Back.easeOut' });
+  if (log.countered?.length) {
+    later(300, () => {
+      const mine = log.countered.includes(player);
+      const call = scene.add
+        .text(0, -18, mine ? 'COUNTERED!' : 'TACTIC COUNTERED!', { fontFamily: 'Cinzel, Georgia, serif', fontSize: '20px', fontStyle: 'bold', color: mine ? '#ff8a80' : '#8fe39a', stroke: '#05060a', strokeThickness: 4 })
+        .setOrigin(0.5)
+        .setScale(0.5);
+      fx.add(call);
+      scene.tweens.add({ targets: call, scale: 1, duration: 250, ease: 'Back.easeOut' });
+      scene.tweens.add({ targets: call, alpha: 0, delay: 700, duration: 300 });
+    });
+  }
   log.rounds.forEach((losses, r) => {
     const t0 = 350 + r * ROUND_MS;
     for (const side of log.sides) {

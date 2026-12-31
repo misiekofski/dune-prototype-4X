@@ -1,5 +1,5 @@
 // The hero-advisor: reads the game state and says, in one sentence, what to do next.
-import { CHAPTERS, UNITS, type Objective } from '@jihad/content';
+import { CHAPTERS, TACTICS, UNITS, type Objective } from '@jihad/content';
 import { battleOdds, findPath, fleetSpeed, objectiveDone, turnsLeft, unitCount, upgradeCost, type Fleet, type GameState } from '@jihad/sim';
 import { PLAYER, sight } from './store';
 
@@ -153,6 +153,14 @@ function adviseCore(g: GameState, selectedFleet: string | null): Advice {
     return { text: `Build an Industrial Complex at ${factorySite.s.name} (◆${factorySite.cost}, +2/turn).` };
   }
   if (!g.research && g.production.league >= 15 && g.techs.length < 2) return { text: 'Pick a research below: new ships and bonuses.' };
+  const untacticked = g.fleets.find((f) => f.owner === PLAYER && !f.tactic && !f.units.scout);
+  if (untacticked && g.turn <= 8 && g.chapter >= 1) return { text: `Give your fleets a battle tactic: click a fleet, then ➶ ⛨ ⚔ on the orders bar.` };
+  const fav = (Object.entries(g.tacticUse ?? {}) as [string, number][]).sort((a, b) => b[1] - a[1])[0];
+  if (fav && fav[1] >= 4 && g.turn % 3 === 0) {
+    const t = TACTICS.find((x) => x.id === fav[0]);
+    const c = TACTICS.find((x) => x.counters === fav[0]);
+    if (t && c) return { text: `Omnius has studied your ${t.name}: expect ${c.name}. Mix your tactics.` };
+  }
   const scouting = g.fleets.some((f) => f.owner === PLAYER && f.units.scout);
   if (!scouting && g.turn <= 10 && yards.length && g.production.league >= UNITS.scout.cost) {
     return { text: `The fog hides Omnius. Build a Pathfinder Skiff at ${yards[0]} to scout.` };

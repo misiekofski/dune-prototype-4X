@@ -2,7 +2,7 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-Current version: **0.9.0** (see `CHANGELOG.md`, also shown in-game from the version button).
+Current version: **0.10.0** (see `CHANGELOG.md`, also shown in-game from the version button).
 
 ## 0. Decisions
 
@@ -54,7 +54,7 @@ The game starts just after Earth is destroyed. Serena Butler's call for a crusad
 |---|---|
 | Zeal vs stability | Done (simplified: no defections, no atomics permission) |
 | Omnius update cycle (update ships sync machine worlds) | Not started |
-| Machine adaptation to League tactics | Not started |
+| Machine adaptation to League tactics | Done in a simple form: Omnius counters the League's most used battle tactic |
 | Atomics and the Great Purge | Not started |
 | Holtzman shield + lasgun explosion | Not started |
 | Foldspace | Done as a tech (+1 lane per turn), no long jumps |
@@ -110,6 +110,7 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 | 0.8.1 | 2026-12-31 | Fog hides unexplored worlds and lanes |
 | 0.8.2 | 2026-12-31 | Final-chapter stalemate fixed (Omnius counterattack), difficulty and Norma rebalanced, faster playback |
 | 0.9.0 | 2026-12-31 | 3D map preview (Three.js) behind a 2D/3D switch; split bundles |
+| 0.10.0 | 2026-12-31 | Battle tactics with counters; Omnius adapts to the League's favourite tactic |
 
 ## 5. Next
 

@@ -1,4 +1,4 @@
-import type { FactionId, HeroId, TechId, TitanId, UnitId, UpgradeId } from '@jihad/content';
+import type { FactionId, HeroId, TacticId, TechId, TitanId, UnitId, UpgradeId } from '@jihad/content';
 
 export type Units = Partial<Record<UnitId, number>>;
 
@@ -22,6 +22,7 @@ export interface Fleet {
   systemId: string;
   units: Units;
   path: string[]; // remaining hops, one per turn
+  tactic?: TacticId; // battle tactic; none = plain line of battle
 }
 
 export interface BuildOrder {
@@ -31,7 +32,8 @@ export interface BuildOrder {
 }
 
 export interface GameState {
-  version: 9;
+  version: 10;
+  tacticUse: Partial<Record<TacticId, number>>; // League battles fought per tactic: Omnius learns from it
   titansSlain: TitanId[]; // destroyed this campaign
   intel: Record<string, { owner: FactionId; turn: number }>; // last seen owner of each explored world (fog of war)
   difficulty: number; // index into DIFFICULTIES
@@ -67,13 +69,16 @@ export type Command =
   | { type: 'upgrade'; systemId: string; upgrade: UpgradeId }
   | { type: 'choose'; eventId: string; option: number }
   | { type: 'research'; tech: TechId }
-  | { type: 'reroll' }; // swap the pending decision for another
+  | { type: 'reroll' } // swap the pending decision for another
+  | { type: 'tactic'; fleetId: string; tactic: TacticId | null };
 
 /** One battle, round by round, for the client's battle playback. */
 export interface BattleLog {
   at: string | [string, string]; // system id, or the two ends of a lane
   sides: { faction: FactionId; start: Units }[]; // a defending garrison shows as the 'garrison' unit
   rounds: Partial<Record<FactionId, Units>>[]; // losses per side in each round
+  tactics: Partial<Record<FactionId, TacticId>>;
+  countered: FactionId[]; // sides whose tactic was cancelled by a counter
 }
 
 export interface TurnReport {

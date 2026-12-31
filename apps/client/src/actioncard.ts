@@ -1,6 +1,6 @@
 // Floating card next to the selected world: everything you can do there, one click away.
 // Normal mode: left-click a world = this card. Orders mode (a fleet selected) hides it; see renderOrders.
-import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, UNITS, UNIT_BLURBS, UPGRADES, type UnitId, type UpgradeId } from '@jihad/content';
+import { FACTION_NAMES, FACTORY_INDUSTRY, FORTRESS_DEFENSE, TACTICS, UNITS, UNIT_BLURBS, UPGRADES, type TacticId, type UnitId, type UpgradeId } from '@jihad/content';
 import { hasTech, unitCost, unitCount, upgradeCost, upgradeLevel, type Fleet } from '@jihad/sim';
 import { shipUrl, type ShipId } from './art';
 import { sfx } from './sfx';
@@ -28,12 +28,26 @@ function renderOrders(): boolean {
   const f = store.game.fleets.find((x) => x.id === store.selectedFleet && x.owner === PLAYER);
   orders.hidden = !f;
   if (f) {
-    orders.innerHTML = `<img src="${shipUrl(leadShip(f))}" alt=""><span><b>${unitCount(f.units)} ships</b>Pick a destination</span><button data-ac="cancel">Cancel <kbd>Esc</kbd></button>`;
+    const tactics = TACTICS.filter((t) => t.faction === PLAYER)
+      .map((t) => {
+        const counters = TACTICS.find((x) => x.id === t.counters);
+        const tip = `${t.name}: ${t.desc}${counters ? `&#10;Beats ${counters.name}.` : ''}`;
+        return `<button class="tac ${f.tactic === t.id ? 'on' : ''}" data-ac="tactic" data-id="${t.id}" title="${tip}" aria-pressed="${f.tactic === t.id}">${t.icon}</button>`;
+      })
+      .join('');
+    orders.innerHTML = `<img src="${shipUrl(leadShip(f))}" alt=""><span><b>${unitCount(f.units)} ships</b>Pick a destination</span><span class="tactics" title="Battle tactic">${tactics}</span><button data-ac="cancel">Cancel <kbd>Esc</kbd></button>`;
   }
   return !!f;
 }
 
 orders.addEventListener('click', (e) => {
+  const tac = (e.target as HTMLElement).closest<HTMLElement>('[data-ac=tactic]');
+  if (tac && store.selectedFleet) {
+    const f = store.game.fleets.find((x) => x.id === store.selectedFleet);
+    const id = tac.dataset.id as TacticId;
+    command({ type: 'tactic', fleetId: store.selectedFleet, tactic: f?.tactic === id ? null : id }); // click again to clear
+    return;
+  }
   if (!(e.target as HTMLElement).closest('[data-ac=cancel]')) return;
   sfx.click();
   select(store.selectedSystem);
@@ -63,7 +77,7 @@ export function renderAction() {
     fleetChips = (`${myFleets
       .map(
         (f) => `<button class="ac-fleet" data-ac="fleet" data-id="${f.id}" title="Give orders${f.path.length ? ' (moving)' : ''}">
-          <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>
+          <img src="${shipUrl(leadShip(f))}" alt=""><b>${unitCount(f.units)}</b>${f.tactic ? `<i class="tac-mini">${TACTICS.find((t) => t.id === f.tactic)?.icon}</i>` : ''}
         </button>`,
       )
       .join('')}`);

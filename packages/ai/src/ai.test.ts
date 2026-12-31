@@ -53,3 +53,15 @@ describe('last stand', () => {
     expect(planMachines(s)).toContainEqual({ type: 'move', fleetId: 'hoard', to: 'salusa' });
   });
 });
+
+describe('tactics', () => {
+  it('Omnius mostly counters the tactic the League uses most', () => {
+    const s = newGame(7);
+    s.chapter = 3; // raiding
+    for (let i = 0; i < 20; i++) s.fleets.push({ id: `m${i}`, owner: 'machines', systemId: 'corrin', units: { robotShip: 1 }, path: [] });
+    s.tacticUse = { boarding: 9, wall: 2 };
+    const picks = planMachines(s).filter((c) => c.type === 'tactic').map((c) => (c.type === 'tactic' ? c.tactic : null));
+    const barrage = picks.filter((t) => t === 'barrage').length; // Barrage beats Boarding
+    expect(barrage / picks.length).toBeGreaterThan(0.5);
+  });
+});

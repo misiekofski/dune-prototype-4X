@@ -1,6 +1,6 @@
 // Renderer-agnostic map logic, shared by the 2D (Phaser) and 3D (Three.js) maps:
 // colours, tooltip text, and everything that happens after a turn's animation.
-import { FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, TITANS, TITAN_REWARD, UNITS, type FactionId, type TitanId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, TACTICS, TITANS, TITAN_REWARD, UNITS, type FactionId, type TitanId, type UnitId } from '@jihad/content';
 import { entries, fleetSpeed, knownOwner, turnsLeft, unitCount, type Fleet, type TurnReport } from '@jihad/sim';
 import { cachedOdds, threats } from './advisor';
 import { newCampaign, showChapter, showDecision, showTitans } from './intro';
@@ -77,7 +77,9 @@ export function fleetTip(f: Fleet): string {
       : t
         ? `<b>☠ Titan ${UNITS[t.id].name}</b>, ${t.title}<br>${t.ability}`
         : 'Enemy fleet';
-  return `<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`;
+  const tac = TACTICS.find((x) => x.id === f.tactic);
+  const tactic = f.owner === PLAYER ? (tac ? `Tactic: ${tac.icon} ${tac.name}` : 'Tactic: none (pick one in orders)') : 'Tactic: unknown until battle';
+  return `<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br>${tactic}<br><i>${hint}</i>`;
 }
 
 // ---------- after the turn animation ----------

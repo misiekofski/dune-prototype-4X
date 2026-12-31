@@ -1,4 +1,4 @@
-import { CHAPTERS, DIFFICULTIES, EVENTS, FACTION_NAMES, TECHS, UNITS, ZEAL_BANDS, zealBand, type Branch, type TechId } from '@jihad/content';
+import { CHAPTERS, DIFFICULTIES, EVENTS, FACTION_NAMES, TACTICS, TECHS, UNITS, ZEAL_BANDS, zealBand, type Branch, type TechId } from '@jihad/content';
 import { entries, hasTech, incomeOf, techBlocked, techCost, turnsLeft, unitCount, upkeepOf, type BattleLog, type Fleet, type StarSystem } from '@jihad/sim';
 import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
@@ -97,7 +97,10 @@ function battlesHtml(logs: BattleLog[]) {
   if (!mine.length) return '';
   const side = (log: BattleLog, s: BattleLog['sides'][number]) => {
     const lost = lossesOf(log, s.faction);
-    return `<span class="bt-side ${s.faction}">${entries(s.start)
+    const t = TACTICS.find((x) => x.id === log.tactics?.[s.faction]);
+    const beaten = log.countered?.includes(s.faction);
+    const tac = t ? `<span class="tac-mini ${beaten ? 'beaten' : ''}" title="${t.name}${beaten ? ': countered' : ''}">${t.icon}</span>` : '';
+    return `<span class="bt-side ${s.faction}">${tac}${entries(s.start)
       .filter(([, n]) => n > 0)
       .map(([id, n]) => {
         const left = n - (lost[id] ?? 0);
@@ -149,6 +152,7 @@ function helpHtml() {
       <li>Click your world to build ships or develop it.</li>
       <li>Spend ◆ on research for new ships and bonuses.</li>
       <li><b class="machines">Red routes</b> show where machines you can see strike next.</li>
+      <li>Give each fleet a battle tactic: ➶ Barrage beats ⚔ Boarding, ⚔ Boarding beats ⛨ Wall, ⛨ Wall beats ➶ Barrage. Omnius learns your favourite.</li>
       <li>Fog hides the map beyond one lane. A Pathfinder Skiff sees 2.</li>
       <li>Hover anything for details.</li>
     </ul>

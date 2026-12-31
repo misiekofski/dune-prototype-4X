@@ -1,4 +1,4 @@
-import { CHAPTERS, UNITS, type FactionId, type Objective } from '@jihad/content';
+import { CHAPTERS, TACTICS, UNITS, type FactionId, type Objective, type TacticId } from '@jihad/content';
 import { battleOdds, findPath, unitCount, validate, type Command, type Fleet, type GameState, type StarSystem } from '@jihad/sim';
 
 const ME: FactionId = 'machines';
@@ -80,7 +80,27 @@ export function planMachines(s: GameState): Command[] {
     else if (staging && !atCapital) order(f, staging.id); // too weak alone: gather and merge
   }
 
+  cmds.push(...chooseTactics(s));
   return legal(s, cmds);
+}
+
+const CORE: TacticId[] = ['barrage', 'wall', 'boarding'];
+const ADAPT = 6; // in 10: how often Omnius counters the League's favourite tactic
+
+/**
+ * Omnius adapts: most fleets pick the counter to the tactic the League has used most so far,
+ * the rest mix it up (and sometimes Overclock), so the League can't just counter the counter.
+ */
+function chooseTactics(s: GameState): Command[] {
+  const favourite = (Object.entries(s.tacticUse) as [TacticId, number][]).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const counter = favourite && TACTICS.find((t) => t.counters === favourite)?.id;
+  return s.fleets
+    .filter((f) => f.owner === ME)
+    .flatMap((f) => {
+      const roll = ([...f.id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + s.turn * 7) % 10; // deterministic per fleet and turn
+      const want: TacticId = counter && roll < ADAPT ? counter : roll < 9 ? CORE[roll % 3] : 'overclock';
+      return f.tactic === want ? [] : [{ type: 'tactic' as const, fleetId: f.id, tactic: want }];
+    });
 }
 
 const legal = (s: GameState, cmds: Command[]) => cmds.filter((c) => validate(s, ME, c) === null);

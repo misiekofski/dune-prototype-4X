@@ -505,3 +505,10 @@ button.icon.off { opacity: 0.4; }
 .mark3d.threat { color: #ff8a80; animation: pulse3d 1.2s ease-in-out infinite; }
 @keyframes pulse3d { 50% { opacity: 0.4; } }
 #zoom button[data-z=view] { font: 700 12px var(--font-display); }
+
+/* Battle tactics */
+#orders .tactics { flex-direction: row; gap: 4px; }
+#orders button.tac { width: 32px; height: 32px; padding: 0; font-size: 16px; letter-spacing: 0; background: rgba(28, 20, 12, 0.9); border-color: var(--line); color: var(--sand); }
+#orders button.tac.on { background: rgba(224, 138, 53, 0.35); border-color: var(--accent); color: #ffe2b0; box-shadow: 0 0 8px rgba(224, 138, 53, 0.5); }
+.tac-mini { font-style: normal; font-size: 12px; color: #ffd99a; margin-left: 2px; }
+.tac-mini.beaten { text-decoration: line-through; color: #ff8a80; }
