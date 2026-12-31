@@ -2,7 +2,7 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-Current version: **0.11.0** (see `CHANGELOG.md`, also shown in-game from the version button).
+Current version: **0.12.0** (see `CHANGELOG.md`, also shown in-game from the version button).
 
 ## 0. Decisions
 
@@ -11,7 +11,7 @@ Current version: **0.11.0** (see `CHANGELOG.md`, also shown in-game from the ver
 | Goal | Private fan prototype | Dune names are allowed. The game is never monetized or listed publicly. |
 | Genre | Turn-based 4X / grand strategy | No real-time netcode. Simulation is deterministic and testable. |
 | Players | Single-player vs AI | No game server. The AI runs in the browser. |
-| Stack | TypeScript, Phaser 3, Vite, npm workspaces | One language for simulation, AI and client. |
+| Stack | TypeScript, Three.js, Vite, npm workspaces | One language for simulation, AI and client. Phaser (2D) was replaced by Three.js in 0.12.0. |
 | Saves | Browser only (localStorage) | No backend and no database. |
 | Hosting | GitHub Pages on every push to `main`; optional VPS (Docker + Caddy) when its secrets are set | Static files only. |
 | AI | Scripted AI, no LLM | No API cost. Works offline. |
@@ -67,11 +67,11 @@ The game starts just after Earth is destroyed. Serena Butler's call for a crusad
 ### 2.1 Repository layout (npm workspaces)
 ```
 packages/
-  sim/       pure TS game rules. No DOM, no Phaser, no Date.now, no Math.random.
+  sim/       pure TS game rules. No DOM, no rendering, no Date.now, no Math.random.
   ai/        Omnius AI. Reads state, returns commands. Depends on sim only.
   content/   data: units, techs, chapters, events, heroes, Titans, perks, codex, texts.
 apps/
-  client/    Vite + Phaser 3 (galaxy map, battle playback) + DOM panels.
+  client/    Vite + Three.js (3D galaxy map, battle playback) + DOM panels.
 deploy/      Docker Compose + Caddyfile for the optional VPS.
 ```
 
@@ -82,7 +82,7 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 - Same seed + same commands always give the same game (golden replay hash test).
 
 ### 2.3 Client (`apps/client`)
-- **Phaser 3** map: `map.ts` (scene, input, turn animation, fog), `battle.ts` (playback), `fx.ts` (planet shader), `art.ts` (procedural textures).
+- **Three.js** map in `three/`: `map3d.ts` (scene, orbit camera, worlds, lanes, fog shader, fleets, input, orders, turn animation), `battle3d.ts` (battle playback), `ships3d.ts` (procedural ship meshes), `materials3d.ts`. `art.ts` draws canvas textures and the ship icons used in the panels.
 - **DOM panels:** `panel.ts`, `actioncard.ts`, `intro.ts` (story, hero choice, decisions, Titan cards), `meta.ts` (Legacy, codex, achievements, release notes).
 - `store.ts` holds `GameState` + UI state, filters each turn report through the fog, and auto-saves to `localStorage` (`jihad.autosave`). Meta progress is stored separately (`jihad.meta`).
 
@@ -112,6 +112,7 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 | 0.9.0 | 2026-12-31 | 3D map preview (Three.js) behind a 2D/3D switch; split bundles |
 | 0.10.0 | 2026-12-31 | Battle tactics with counters; Omnius adapts to the League's favourite tactic |
 | 0.11.0 | 2026-12-31 | 3D map phase 2: 3D battle playback, drag-to-order |
+| 0.12.0 | 2026-12-31 | 3D is the only map; Phaser removed (bundle 1.6 MB → 750 kB) |
 
 ## 5. Next
 
@@ -136,7 +137,7 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 ### 5.4 Technical
 - Save export/import as a file, validated before loading, with version migrations instead of dropping old saves.
 - Move the AI to a Web Worker if turns start to stall.
-- The client bundle is 1.6 MB (mostly Phaser); split it if load time matters.
+- The client bundle is 750 kB (mostly Three.js); split it further only if load time matters.
 
 ## 6. Open questions
 - **Hosting is public.** The game runs on a public GitHub Pages URL, while the original decision was private hosting behind basic auth because of the Dune IP. Either accept that, make the repository and Pages private, or deploy only to the VPS with basic auth.

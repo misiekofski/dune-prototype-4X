@@ -1,5 +1,5 @@
 // Procedural art: every texture is drawn on a canvas, so the game ships with no image files.
-// The same canvases feed Phaser (map) and <img> tags (panel).
+// The same canvases feed Three.js textures (map) and <img> tags (panel).
 import type { UnitId } from '@jihad/content';
 
 type Ctx = CanvasRenderingContext2D;
@@ -314,39 +314,6 @@ function seeded(seed: number) {
   return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-export function planetCanvas(look: Look): HTMLCanvasElement {
-  return make(`planet-${look}`, 128, 128, (c) => {
-    const [base, band, light] = PLANET_LOOKS[look];
-    const rand = seeded([...look].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
-    c.beginPath();
-    c.arc(64, 64, 62, 0, Math.PI * 2);
-    c.clip();
-    c.fillStyle = base;
-    c.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 10; i++) {
-      const y = rand() * 128;
-      const h = 4 + rand() * 16;
-      const phase = rand() * 6;
-      c.globalAlpha = 0.25 + rand() * 0.45;
-      c.fillStyle = rand() < 0.5 ? band : light;
-      c.beginPath();
-      c.moveTo(0, y);
-      for (let x = 0; x <= 128; x += 8) c.lineTo(x, y + Math.sin(x / 18 + phase) * 4);
-      for (let x = 128; x >= 0; x -= 8) c.lineTo(x, y + h + Math.sin(x / 14 + phase) * 4);
-      c.fill();
-    }
-    const spots = look === 'gas' || look === 'ocean' ? 3 : 14;
-    for (let i = 0; i < spots; i++) {
-      c.globalAlpha = look === 'lava' ? 0.9 : 0.3;
-      c.fillStyle = look === 'lava' ? light : rand() < 0.5 ? base : band;
-      c.beginPath();
-      c.arc(rand() * 128, rand() * 128, 2 + rand() * (look === 'gas' ? 12 : 7), 0, Math.PI * 2);
-      c.fill();
-    }
-    c.globalAlpha = 1;
-  });
-}
-
 /**
  * Flat, horizontally seamless surface map (longitude x latitude) for the sphere shader:
  * the shader wraps it around a lit globe and scrolls it, so the planet really turns.
@@ -417,24 +384,6 @@ function radial(key: string, size: number, stops: [number, string][]) {
 export function effectCanvases(): Record<string, HTMLCanvasElement> {
   return {
     glow: radial('glow', 128, [[0, 'rgba(255,255,255,1)'], [0.2, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']]),
-    spark: radial('spark', 16, [[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]),
-    shield: radial('shield', 128, [
-      [0, 'rgba(255,255,255,0)'],
-      [0.72, 'rgba(255,255,255,0.04)'],
-      [0.92, 'rgba(255,255,255,0.55)'],
-      [1, 'rgba(255,255,255,0)'],
-    ]),
-    shade: make('shade', 128, 128, (c) => {
-      c.beginPath();
-      c.arc(64, 64, 62, 0, Math.PI * 2);
-      c.clip();
-      const g = c.createRadialGradient(42, 40, 6, 64, 64, 74);
-      g.addColorStop(0, 'rgba(255,255,255,0.35)');
-      g.addColorStop(0.45, 'rgba(0,0,0,0)');
-      g.addColorStop(1, 'rgba(0,0,0,0.88)');
-      c.fillStyle = g;
-      c.fillRect(0, 0, 128, 128);
-    }),
     nebula: make('nebula', 256, 256, (c) => {
       const rand = seeded(42);
       for (let i = 0; i < 9; i++) {
@@ -449,46 +398,6 @@ export function effectCanvases(): Record<string, HTMLCanvasElement> {
       }
     }),
     // Tileable smoky haze for the fog of war.
-    fognoise: make('fognoise', 256, 256, (c) => {
-      const rand = seeded(7);
-      for (let i = 0; i < 26; i++) {
-        const x = rand() * 256;
-        const y = rand() * 256;
-        const r = 20 + rand() * 60;
-        const tint = rand() < 0.5 ? '70,48,32' : '42,34,58';
-        for (const dx of [-256, 0, 256])
-          for (const dy of [-256, 0, 256]) {
-            const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
-            g.addColorStop(0, `rgba(${tint},0.22)`);
-            g.addColorStop(1, `rgba(${tint},0)`);
-            c.fillStyle = g;
-            c.fillRect(0, 0, 256, 256);
-          }
-      }
-    }),
-    ring: make('ring', 128, 128, (c) => {
-      c.strokeStyle = '#fff';
-      c.lineWidth = 3;
-      c.beginPath();
-      c.arc(64, 64, 60, 0, Math.PI * 2);
-      c.stroke();
-    }),
-    selring: make('selring', 128, 128, (c) => {
-      c.strokeStyle = '#fff';
-      c.lineWidth = 4;
-      c.lineCap = 'round';
-      for (let i = 0; i < 8; i++) {
-        c.beginPath();
-        c.arc(64, 64, 58, (i / 8) * Math.PI * 2, (i / 8 + 0.07) * Math.PI * 2);
-        c.stroke();
-      }
-    }),
-    station: make('station', 24, 24, (c) => {
-      c.fillStyle = '#dfe6f2';
-      c.fillRect(10, 2, 4, 20);
-      c.fillRect(2, 10, 20, 4);
-      c.fillStyle = '#7fc8ff';
-      c.fillRect(9, 9, 6, 6);
-    }),
+
   };
 }

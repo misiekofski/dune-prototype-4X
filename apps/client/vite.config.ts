@@ -6,6 +6,6 @@ const { version } = JSON.parse(readFileSync(new URL('../../package.json', import
 
 export default defineConfig({
   base: './', // works under any path on the VPS
-  build: { chunkSizeWarningLimit: 2000 }, // Phaser alone is ~1.2 MB
+  build: { chunkSizeWarningLimit: 1000 }, // Three.js alone is ~600 kB
   define: { __APP_VERSION__: JSON.stringify(version) },
 });

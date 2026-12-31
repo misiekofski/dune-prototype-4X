@@ -383,6 +383,7 @@ button { transition: background 0.15s, color 0.15s, filter 0.15s, transform 0.12
 button:hover:not(:disabled) { transform: translateY(-1px); }
 button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
 #map canvas { cursor: grab; }
+.no-webgl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--sand); font: 600 16px var(--font-display); }
 #map canvas:active { cursor: grabbing; }
 @media (prefers-reduced-motion: reduce) { #action.pop { animation: none; } button { transition: none; } }
 /* The card never blocks the map: only its buttons take the mouse, clicks elsewhere fall through to the canvas. */
@@ -504,7 +505,6 @@ button.icon.off { opacity: 0.4; }
 .mark3d.objective { color: #e0bb5c; font-size: 18px; }
 .mark3d.threat { color: #ff8a80; animation: pulse3d 1.2s ease-in-out infinite; }
 @keyframes pulse3d { 50% { opacity: 0.4; } }
-#zoom button[data-z=view] { font: 700 12px var(--font-display); }
 
 /* Battle tactics */
 #orders .tactics { flex-direction: row; gap: 4px; }

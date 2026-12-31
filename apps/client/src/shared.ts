@@ -1,4 +1,4 @@
-// Renderer-agnostic map logic, shared by the 2D (Phaser) and 3D (Three.js) maps:
+// Map logic that is not about drawing:
 // colours, tooltip text, and everything that happens after a turn's animation.
 import { FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, TACTICS, TITANS, TITAN_REWARD, UNITS, type FactionId, type TitanId, type UnitId } from '@jihad/content';
 import { entries, fleetSpeed, knownOwner, turnsLeft, unitCount, type Fleet, type TurnReport } from '@jihad/sim';

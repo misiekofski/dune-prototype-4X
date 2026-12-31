@@ -1,5 +1,4 @@
-// 3D galaxy map (Three.js). Phase 1: map, camera, fog, fleets, orders and turn animation.
-// The 2D Phaser map stays the default; this one is switched on with the 2D/3D toggle or ?view=3d.
+// The galaxy map (Three.js): camera, worlds, lanes, fog of war, fleets, orders, turn animation and battles.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';

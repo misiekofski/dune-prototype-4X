@@ -1,4 +1,4 @@
-// Battle playback setting and battle-log helpers. No Phaser here: the panel and the 3D map use these too.
+// Battle playback setting and battle-log helpers, used by the panel and the 3D battle playback.
 import { UNITS, type FactionId, type UnitId } from '@jihad/content';
 import { entries, unitCount, type BattleLog, type Units } from '@jihad/sim';
 

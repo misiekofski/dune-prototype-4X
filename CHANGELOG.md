@@ -2,6 +2,13 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.12.0 (2026-12-31)
+
+### Changed
+- The 3D map is now the only map. The 2D map and its 2D/3D switch are gone.
+- The game loads faster: one 750 kB download (about 200 kB compressed), instead of about 1.6 MB with the 2D map.
+- Browsers without WebGL 2 show a message instead of the map.
+
 ## 0.11.0 (2026-12-31)
 
 ### 3D map
