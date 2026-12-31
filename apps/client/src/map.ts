@@ -589,12 +589,12 @@ export class MapScene extends Phaser.Scene {
     }
     if (moves.length) sfx.whoosh();
 
-    // Battles with League ships play out in full (biggest first, at most 3); the rest get a quick effect.
+    // Battles with League ships play out in full (biggest first, at most 2); the rest get a quick effect.
     const sysAt = (id: string) => game.systems.find((s) => s.id === id)!;
     const logs = report.battleLogs ?? [];
     const detailed =
       battleMode() === 'full'
-        ? logs.filter((l) => l.sides.some((s) => s.faction === PLAYER)).sort((a, b) => logSize(b) - logSize(a)).slice(0, 3)
+        ? logs.filter((l) => l.sides.some((s) => s.faction === PLAYER)).sort((a, b) => logSize(b) - logSize(a)).slice(0, 2)
         : [];
     const sameAt = (a: BattleLog['at'], b: BattleLog['at']) => (typeof a === 'string' ? a === b : typeof b !== 'string' && a[0] === b[0] && a[1] === b[1]);
     const played = (at: BattleLog['at']) => detailed.some((l) => sameAt(l.at, at));

@@ -177,6 +177,7 @@ export interface HeroEffects {
   homeShipyard?: boolean;
   units?: Partial<Record<UnitId, number>>; // extra fleet at home world
   leagueIndustry?: number; // added to every starting League world
+  homeIndustry?: number; // added to the hero's homeworld
   attack?: number; // League damage multiplier bonus, e.g. 0.15 = +15%
   zeal?: number; // extra starting Zeal
   techs?: TechId[]; // researched from the start
@@ -242,8 +243,8 @@ export const HEROES: Hero[] = [
     color: '#d59bff',
     sigil: 'N',
     story: 'Small of body and vast of mind, Norma sees equations where others see stars. On Rossak her work on Holtzman fields may one day fold space itself. For now, it builds a stronger industry.',
-    bonus: 'Rossak becomes a shipyard. Every League world starts with +1 industry.',
-    effects: { homeShipyard: true, leagueIndustry: 1 },
+    bonus: 'Rossak becomes a shipyard and starts with +3 industry.',
+    effects: { homeShipyard: true, homeIndustry: 3 },
     quotes: ['The mathematics favor us now.', 'Efficiency is not only a machine virtue.', 'One more world. One more variable solved.'],
   },
   {
@@ -312,10 +313,10 @@ export interface Difficulty {
 
 export const DIFFICULTIES: Difficulty[] = [
   { name: 'Recruit', machineIncome: 1.1, machineAttack: 1, extraFleet: {}, legacy: 1 },
-  { name: 'Veteran', machineIncome: 1.25, machineAttack: 1.05, extraFleet: { robotShip: 3 }, legacy: 1.5 },
-  { name: 'Commander', machineIncome: 1.5, machineAttack: 1.1, extraFleet: { robotShip: 4, warship: 1 }, legacy: 2 },
-  { name: 'Primero', machineIncome: 1.8, machineAttack: 1.25, extraFleet: { robotShip: 6, warship: 2 }, legacy: 2.5 },
-  { name: 'Jihad', machineIncome: 2.2, machineAttack: 1.4, extraFleet: { robotShip: 8, warship: 3 }, legacy: 3 },
+  { name: 'Veteran', machineIncome: 1.15, machineAttack: 1, extraFleet: { robotShip: 2 }, legacy: 1.5 },
+  { name: 'Commander', machineIncome: 1.4, machineAttack: 1.08, extraFleet: { robotShip: 3 }, legacy: 2 },
+  { name: 'Primero', machineIncome: 1.45, machineAttack: 1.1, extraFleet: { robotShip: 4 }, legacy: 2.5 },
+  { name: 'Jihad', machineIncome: 1.7, machineAttack: 1.2, extraFleet: { robotShip: 6, warship: 1 }, legacy: 3 },
 ];
 
 // ---- Legacy perks (bought between campaigns, kept forever) ----

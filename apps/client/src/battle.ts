@@ -9,8 +9,8 @@ const ADD = Phaser.BlendModes.ADD;
 const PANEL_W = 340;
 const PANEL_H = 170;
 const ICONS_PER_SIDE = 10;
-const ROUND_MS = 900;
-const FIRE_MS = 520; // shots fly during this part of a round, losses follow
+const ROUND_MS = 600;
+const FIRE_MS = 360; // shots fly during this part of a round, losses follow
 
 // ---- Playback setting (per viewer) ----
 
@@ -283,6 +283,6 @@ export function playBattle(scene: Phaser.Scene, log: BattleLog, cx: number, cy: 
     fx.add(verdict);
     scene.tweens.add({ targets: verdict, scale: 1, duration: 300, ease: 'Back.easeOut' });
   });
-  later(end + 1000, finish);
+  later(end + 700, finish);
   return { done, skip: finish };
 }

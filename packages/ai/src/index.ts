@@ -7,6 +7,8 @@ const STRIKE_ODDS = 0.6; // attack only when the Monte Carlo odds are at least t
 const DEFEND_ODDS = 0.5; // reinforce a threatened world when the merged stack would hold
 const MAX_HOPS = 6; // ignore targets further away than this
 const MAX_CANDIDATES = 6; // odds are expensive: only simulate the most valuable targets
+const COUNTER_RATIO = 2; // last stand: all-out assault on Salusa once Omnius has this many times the League's ships
+const COUNTER_MIN = 40; // ... and at least this many ships
 
 /**
  * Machine orders for the coming turn. The client calls this right after a turn resolves,
@@ -60,8 +62,15 @@ export function planMachines(s: GameState): Command[] {
 
   // 3. Strikes.
   const lastStand = s.chapter === CHAPTERS.length - 1;
+  const ships = (o: FactionId) => s.fleets.filter((f) => f.owner === o).reduce((a, f) => a + unitCount(f.units), 0);
+  // Without this the last chapter can stall forever: Omnius hoards at Corrin, the League can't afford to grow.
+  const counterattack = lastStand && ships(ME) >= COUNTER_MIN && ships(ME) >= COUNTER_RATIO * ships('league');
   for (const f of idle) {
     if (used.has(f.id)) continue;
+    if (counterattack) {
+      order(f, s.capitals.league);
+      continue;
+    }
     const atCapital = f.systemId === s.capitals.machines;
     if (atCapital && (lastStand || unitCount(f.units) < CAPITAL_GUARD)) continue; // Omnius keeps its guard home
     const best = bestTarget(s, f, mode);

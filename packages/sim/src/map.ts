@@ -80,6 +80,7 @@ export function newGame(seed: number, heroId: HeroId = 'serena', opts: GameOptio
   const fx = hero.effects;
   const home = systems.find((s) => s.id === hero.home)!;
   home.defense += fx.homeDefense ?? 0;
+  home.industry += fx.homeIndustry ?? 0;
   home.shipyard ||= !!fx.homeShipyard;
   for (const s of systems) if (s.owner === 'league') s.industry += fx.leagueIndustry ?? 0;
   if (fx.units) addTo('league', home.id, fx.units);

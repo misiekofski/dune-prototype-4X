@@ -2,6 +2,16 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.8.2 (2026-12-31)
+
+### Balance
+- The final chapter can no longer stall forever. When Omnius's ships at Corrin outnumber the whole League fleet two to one, it throws everything at Salusa Secundus. Hold, and Corrin is left almost bare.
+- Difficulty eased for Veteran and up, to make room for fog of war and the Titans. The test bot now wins about 13, 5, 2 and 1 games in 20 on Veteran, Commander, Primero and Jihad.
+- Norma Cenva: Rossak starts with +3 industry, instead of +1 on every League world.
+
+### Interface
+- Faster battle playback: shorter rounds, and at most 2 battles shown in full per turn.
+
 ## 0.8.1 (2026-12-31)
 
 ### Fixes

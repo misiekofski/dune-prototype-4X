@@ -31,3 +31,25 @@ describe('machine AI', () => {
     expect(run(s, 30).moved).toBe(true);
   });
 });
+
+describe('last stand', () => {
+  const finalChapter = (machineShips: number) => {
+    const s = newGame(7);
+    s.chapter = 5; // Corrin
+    s.fleets = s.fleets.filter((f) => f.owner === 'league');
+    s.fleets.push({ id: 'hoard', owner: 'machines', systemId: 'corrin', units: { robotShip: machineShips }, path: [] });
+    return s;
+  };
+  const leagueShips = (s: GameState) => s.fleets.filter((f) => f.owner === 'league').reduce((a, f) => a + Object.values(f.units).reduce((b, n) => b + (n ?? 0), 0), 0);
+
+  it('Omnius holds Corrin while the League is a match', () => {
+    const s = finalChapter(40);
+    s.fleets.push({ id: 'army', owner: 'league', systemId: 'salusa', units: { frigate: 30 }, path: [] }); // League now has over half Omnius's count
+    expect(planMachines(s).some((c) => c.type === 'move' && c.fleetId === 'hoard')).toBe(false);
+  });
+
+  it('Omnius counterattacks Salusa once its hoard dwarfs the League fleet', () => {
+    const s = finalChapter(Math.max(40, 2 * leagueShips(newGame(7))));
+    expect(planMachines(s)).toContainEqual({ type: 'move', fleetId: 'hoard', to: 'salusa' });
+  });
+});

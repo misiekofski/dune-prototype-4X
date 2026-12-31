@@ -83,7 +83,7 @@ describe('heroes', () => {
     expect(getSystem(xavier, 'ginaz').shipyard).toBe(true);
     expect(xavier.fleets.some((f) => f.systemId === 'ginaz' && f.units.ballista === 3)).toBe(true);
     expect(newGame(5, 'vorian').attackBonus.league).toBeCloseTo(1.15);
-    expect(getSystem(newGame(5, 'norma'), 'rossak').industry).toBe(getSystem(newGame(5, 'serena'), 'rossak').industry + 1);
+    expect(getSystem(newGame(5, 'norma'), 'rossak').industry).toBe(getSystem(newGame(5, 'serena'), 'rossak').industry + 3);
   });
 });
 
@@ -257,7 +257,7 @@ describe('meta options', () => {
     const easy = newGame(7, 'serena');
     const hard = newGame(7, 'serena', { difficulty: 4, perks: ['war_chest', 'archive_faith', 'counsel', 'fortified'] });
     const bela = (g: GameState) => g.fleets.find((f) => f.owner === 'machines' && f.systemId === 'bela')!.units.robotShip;
-    expect(bela(hard)! - bela(easy)!).toBe(8);
+    expect(bela(hard)! - bela(easy)!).toBe(6); // Jihad extra fleet
     expect(hard.attackBonus.machines).toBeGreaterThan(1);
     expect(hard.production.league).toBe(easy.production.league + 10);
     expect(hard.techs).toEqual(['sermons']);

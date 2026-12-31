@@ -123,7 +123,6 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 - **Lasgun + shield explosion:** a risky lasgun tech that can wipe both fleets in a battle.
 - **Fleet orders:** stance (attack / hold / retreat below X% odds) and fleet splitting (fleets can only merge today).
 - **Two-step conquest:** win the orbit, then besiege for 1–3 turns with a progress ring; the defender can send relief.
-- **Unallied diplomacy:** recruit or bribe neutral worlds instead of conquering them; each gives a unique bonus (spice, Sorceresses, Holtzman).
 - **Atomics:** wipe a machine world at a Zeal and reputation cost.
 
 ### 5.3 Presentation
