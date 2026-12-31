@@ -2,6 +2,16 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.11.0 (2026-12-31)
+
+### 3D map
+- 3D battle playback. The camera flies to each battle with your ships, and the map around it dims. Both fleets swoop in as 3D ships facing each other, with planetary guns on the defender's side.
+- Ships fire round by round as in the 2D version: lasers, missile arcs, heavy beams, ram charges and flak. Holtzman shields shimmer blue when they block machine fire.
+- Ships explode as they are lost, matching the real results. Titans fight as giant warframes.
+- A battle banner shows both sides' tactics and ship counts, with call-outs for COUNTERED!, VICTORY, DEFEAT and STALEMATE.
+- Space or a click skips, and the ⚔ button switches to quick battles, as in 2D.
+- Drag a fleet onto a world to order it. A line follows the cursor, snaps to the nearest world and shows the route, the turns and the win chance. Dragging anywhere else still pans the map.
+
 ## 0.10.0 (2026-12-31)
 
 ### New: battle tactics

@@ -17,6 +17,11 @@ import { sfx } from '../sfx';
 import { PLAYER, busy, command, hero, select, setBusy, sight, store } from '../store';
 import { hideTip, showTip } from '../ui';
 import { shipLength, shipMesh } from './ships3d';
+import { fresnelMaterial } from './materials3d';
+import { playBattle3D, type Battle3DHost, type Playback3D } from './battle3d';
+import { battleMode, logSize } from '../battlelog';
+import { cachedOdds } from '../advisor';
+import { fleetSpeed, type BattleLog } from '@jihad/sim';
 
 
 const SPREAD_X = 1100;
@@ -39,22 +44,6 @@ const hashOf = (id: string) => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 
 // ---------- shaders ----------
-
-/** Fresnel glow: bright at the silhouette, transparent in the middle. */
-function atmosphereMaterial(color: number, power: number, strength: number, side: THREE.Side) {
-  return new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(color) }, power: { value: power }, strength: { value: strength } },
-    vertexShader: `varying vec3 vN; varying vec3 vV;
-      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 color; uniform float power; uniform float strength; varying vec3 vN; varying vec3 vV;
-      void main() { float d = dot(vN, vV); float rim = ${side === THREE.BackSide ? 'pow(clamp(1.0 + d, 0.0, 1.0), power)' : 'pow(1.0 - abs(d), power)'}; gl_FragColor = vec4(color * rim * strength, rim * strength); }`,
-    side,
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-}
 
 /** Fog of war: drifting smoke over the map with holes where the League can see. */
 const FOG_MAX = 40;
@@ -177,6 +166,9 @@ class Map3D implements MapView {
   private cancelWait: (() => void) | null = null;
   private shake = 0;
   private merging = new Map<string, string>();
+  private playback: Playback3D | null = null;
+  private drag: { fleetId: string; x: number; y: number; active: boolean; snap: string | null } | null = null;
+  private tether: THREE.Line | null = null;
 
   constructor(private container: HTMLElement) {
     const { w, h } = this.size();
@@ -260,6 +252,7 @@ class Map3D implements MapView {
 
   skipBattles() {
     this.skipAll = true;
+    this.playback?.skip();
     this.cancelWait?.();
   }
 
@@ -363,11 +356,12 @@ class Map3D implements MapView {
     this.refresh();
   }
 
-  /** Screen position of a world, in CSS pixels of the page (used by QA scripts). */
+  /** Screen position of a world or fleet, in CSS pixels of the page (used by QA scripts). */
   screenOf(id: string): { x: number; y: number } | null {
     const s = store.game.systems.find((x) => x.id === id);
-    if (!s) return null;
-    const v = new THREE.Vector3(wx(s), 0, wz(s)).project(this.camera);
+    const fleet = this.fleets.get(id);
+    if (!s && !fleet) return null;
+    const v = (s ? new THREE.Vector3(wx(s), 0, wz(s)) : fleet!.root.position.clone()).project(this.camera);
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
@@ -384,8 +378,8 @@ class Map3D implements MapView {
       new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0.05, ...(look === 'lava' ? { emissive: 0xff5a22, emissiveMap: map, emissiveIntensity: 0.55 } : {}) }),
     );
     planet.rotation.z = ((hashOf(sys.id) % 9) - 4) * 0.06; // axial tilt
-    const rim = new THREE.Mesh(new THREE.SphereGeometry(r * 1.01, 48, 32), atmosphereMaterial(0xffffff, 2.6, 1.1, THREE.FrontSide));
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(r * 1.28, 48, 32), atmosphereMaterial(0xffffff, 3.2, 0.9, THREE.BackSide));
+    const rim = new THREE.Mesh(new THREE.SphereGeometry(r * 1.01, 48, 32), fresnelMaterial(0xffffff, 2.6, 1.1, THREE.FrontSide));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(r * 1.28, 48, 32), fresnelMaterial(0xffffff, 3.2, 0.9, THREE.BackSide));
     body.add(planet, rim, halo);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex(), transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(r * 6);
@@ -396,7 +390,7 @@ class Map3D implements MapView {
       ring.rotation.set(-Math.PI / 2 + 0.35, 0.2, 0);
       body.add(ring);
     }
-    const shield = new THREE.Mesh(new THREE.SphereGeometry(r * 1.7, 32, 24), atmosphereMaterial(0x8fd0ff, 1.6, 0.8, THREE.FrontSide));
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(r * 1.7, 32, 24), fresnelMaterial(0x8fd0ff, 1.6, 0.8, THREE.FrontSide));
     shield.visible = false;
     body.add(shield);
     const el = document.createElement('div');
@@ -750,9 +744,16 @@ class Map3D implements MapView {
     }
     if (moves.length) sfx.whoosh();
     const sysAt = (id: string) => game.systems.find((s) => s.id === id)!;
+    const logs = report.battleLogs ?? [];
+    const detailed =
+      battleMode() === 'full'
+        ? logs.filter((l) => l.sides.some((s) => s.faction === PLAYER)).sort((a, b) => logSize(b) - logSize(a)).slice(0, 2)
+        : [];
+    const sameAt = (a: BattleLog['at'], b: BattleLog['at']) => (typeof a === 'string' ? a === b : typeof b !== 'string' && a[0] === b[0] && a[1] === b[1]);
+    const played = (at: BattleLog['at']) => detailed.some((l) => sameAt(l.at, at));
     const battles: (() => void)[] = [
-      ...(report.laneBattles ?? []).map(([a, b]) => () => this.battleFx(new THREE.Vector3((wx(sysAt(a)) + wx(sysAt(b))) / 2, 8, (wz(sysAt(a)) + wz(sysAt(b))) / 2), 30)),
-      ...(report.battles ?? []).map((id) => () => this.battleFx(new THREE.Vector3(wx(sysAt(id)), 8, wz(sysAt(id))), this.systems.get(id)!.r + 26)),
+      ...(report.laneBattles ?? []).filter((l) => !played(l)).map(([a, b]) => () => this.battleFx(new THREE.Vector3((wx(sysAt(a)) + wx(sysAt(b))) / 2, 8, (wz(sysAt(a)) + wz(sysAt(b))) / 2), 30)),
+      ...(report.battles ?? []).filter((id) => !played(id)).map((id) => () => this.battleFx(new THREE.Vector3(wx(sysAt(id)), 8, wz(sysAt(id))), this.systems.get(id)!.r + 26)),
     ];
     this.skipAll = false;
     void (async () => {
@@ -760,11 +761,63 @@ class Map3D implements MapView {
       const step = Math.min(BATTLE_MS, BATTLE_SPAN / Math.max(1, battles.length));
       battles.forEach((fx, i) => (this.skipAll ? fx() : setTimeout(fx, i * step)));
       await this.wait(battles.length ? (battles.length - 1) * step + BATTLE_MS * 0.7 : 0);
+      if (detailed.length && !this.skipAll) {
+        const view = { target: this.controls.target.clone(), dist: this.camera.position.distanceTo(this.controls.target) };
+        for (const log of detailed) {
+          if (this.skipAll) break;
+          await this.playLog(log);
+        }
+        this.focus = { target: view.target, dist: view.dist };
+        this.skipAll = false;
+        await this.wait(700); // let the camera settle before handing control back
+      }
       for (const id of report.captures ?? []) this.captureFx(id);
       this.skipAll = false;
       setBusy(false);
       afterTurn(report);
     })();
+  }
+
+  /** Flies the camera to one battle and replays it round by round. */
+  private async playLog(log: BattleLog) {
+    const sys = (id: string) => store.game.systems.find((x) => x.id === id)!;
+    const at =
+      typeof log.at === 'string'
+        ? new THREE.Vector3(wx(sys(log.at)), 0, wz(sys(log.at)))
+        : new THREE.Vector3((wx(sys(log.at[0])) + wx(sys(log.at[1]))) / 2, 0, (wz(sys(log.at[0])) + wz(sys(log.at[1]))) / 2);
+    const title = typeof log.at === 'string' ? `Battle of ${sys(log.at).name}` : `Intercept: ${sys(log.at[0]).name}–${sys(log.at[1]).name}`;
+    this.focus = { target: at.clone(), dist: 420 };
+    await this.wait(650);
+    if (this.skipAll) return;
+    this.shake = 5;
+    // The fleets fighting here are shown by the playback: hide their map models meanwhile.
+    // By distance: fleets destroyed in this battle are already gone from the game state but still drawn.
+    const hidden = [...this.fleets.values()].map((v) => v.root).filter((o) => o.visible && Math.hypot(o.position.x - at.x, o.position.z - at.z) < 90);
+    hidden.forEach((o) => (o.visible = false));
+    this.playback = playBattle3D(this.battleHost(), log, at, title, PLAYER);
+    await this.playback.done;
+    this.playback = null;
+    hidden.forEach((o) => (o.visible = true));
+  }
+
+  private battleHost(): Battle3DHost {
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    return {
+      layer: this.fx,
+      hud: this.container,
+      right,
+      forward,
+      animate: (d, step, done) => this.animate(d, step, done),
+      spark: (a, c, sz, ms, sp) => this.spark(a, c, sz, ms, sp),
+      burst: (a, c, n, sc) => this.burst(a, c, n, sc),
+      flash: (a, c, sz) => this.flash(a, c, sz),
+      shockwave: (a, c, sz) => this.shockwave(a, c, sz),
+      glowTex: () => this.glowTex(),
+    };
   }
 
   private wait(ms: number): Promise<void> {
@@ -889,12 +942,39 @@ class Map3D implements MapView {
   private input() {
     const el = this.renderer.domElement;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Capture phase on the container runs before OrbitControls: grabbing your own fleet starts an order drag, not a pan.
+    this.container.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.target !== el || e.button !== 0 || busy) return;
+        const hit = this.pick(e);
+        const f = hit?.kind === 'fleet' ? store.game.fleets.find((x) => x.id === hit.id && x.owner === PLAYER) : undefined;
+        if (!f) return;
+        this.drag = { fleetId: f.id, x: e.clientX, y: e.clientY, active: false, snap: null };
+        this.controls.enabled = false;
+        el.setPointerCapture(e.pointerId);
+      },
+      true,
+    );
     el.addEventListener('pointerdown', (e) => {
       if (busy) return this.skipBattles(); // a click during the turn animation skips the battles
       this.down = { x: e.clientX, y: e.clientY, button: e.button };
       this.focus = null;
     });
     el.addEventListener('pointerup', (e) => {
+      const drag = this.drag;
+      if (drag) {
+        this.drag = null;
+        this.controls.enabled = true;
+        this.clearTether();
+        if (drag.active) {
+          this.down = null;
+          hideTip();
+          this.preview = null;
+          if (drag.snap) this.sendFleet(drag.fleetId, drag.snap);
+          return;
+        }
+      }
       const d = this.down;
       this.down = null;
       if (!d || busy || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return; // a drag pans or rotates
@@ -903,6 +983,7 @@ class Map3D implements MapView {
       if (d.button === 0) this.leftClick(hit);
     });
     el.addEventListener('pointermove', (e) => {
+      if (this.drag) return this.dragOrder(e);
       if (this.down) return hideTip();
       const hit = this.pick(e);
       this.hovered = hit;
@@ -925,6 +1006,55 @@ class Map3D implements MapView {
       this.preview = null;
       hideTip();
     });
+  }
+
+  /** While dragging a fleet: tether to the cursor, snap to the nearest known world, show route and odds. */
+  private dragOrder(e: PointerEvent) {
+    const drag = this.drag!;
+    if (!drag.active && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    if (!drag.active) {
+      drag.active = true;
+      const f = store.game.fleets.find((x) => x.id === drag.fleetId)!;
+      if (store.selectedFleet !== f.id) select(f.systemId, f.id);
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
+    const ground = new THREE.Vector3();
+    if (!this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ground)) return;
+    const { game } = store;
+    const f = game.fleets.find((x) => x.id === drag.fleetId);
+    const v = this.fleets.get(drag.fleetId);
+    if (!f || !v) return;
+    let best: StarSystem | null = null;
+    let bestD = Infinity;
+    for (const s of game.systems) {
+      if (!game.intel[s.id]) continue;
+      const d = Math.hypot(ground.x - wx(s), ground.z - wz(s));
+      if (d < Math.max(45, this.systems.get(s.id)!.r + 28) && d < bestD) [best, bestD] = [s, d];
+    }
+    drag.snap = best && best.id !== f.systemId ? best.id : null;
+    this.preview = drag.snap ? findPath(game, f.systemId, drag.snap) : null;
+    const end = drag.snap ? new THREE.Vector3(wx(best!), 6, wz(best!)) : ground.setY(6);
+    let color = 0xbfd9ff;
+    if (drag.snap && this.preview) {
+      const visible = sight().has(drag.snap);
+      const odds = visible ? cachedOdds(game, f, drag.snap) : null;
+      color = !visible || odds === null ? 0x9fd1ff : odds >= 0.7 ? 0x8fe39a : odds >= 0.4 ? 0xffd27a : 0xff8a80;
+      const turns = Math.ceil(this.preview.length / fleetSpeed(game, f));
+      const oddsText = !visible ? 'odds unknown (fog)' : odds === null ? 'no enemies' : `<b>${Math.round(odds * 100)}% win chance</b>`;
+      showTip(`<b>${best!.name}</b><br>${turns} turn${turns > 1 ? 's' : ''} · ${oddsText}<br><i>Release to send</i>`, e.clientX, e.clientY);
+    } else hideTip();
+    this.clearTether();
+    this.tether = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([v.root.position.clone(), end]),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, toneMapped: false }),
+    );
+    this.fx.add(this.tether);
+  }
+
+  private clearTether() {
+    if (this.tether) this.dispose(this.tether);
+    this.tether = null;
   }
 
   /** What is under the cursor. A click on a planet's disc means the planet, even with a fleet in front of it. */
