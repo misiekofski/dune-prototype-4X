@@ -1,7 +1,7 @@
 import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
-import type { Fleet, GameState, Units } from './types';
+import type { BattleLog, Fleet, GameState, Units } from './types';
 
 const ROUNDS = 3;
 
@@ -28,7 +28,7 @@ export function applyDamage(pool: Units, dmg: number, robotic: boolean, shieldMo
 }
 
 /** Fights every faction present at a system (fleets + owner's garrison). Mutates state. Returns true if a battle happened. */
-export function resolveCombat(s: GameState, systemId: string, events: string[]): boolean {
+export function resolveCombat(s: GameState, systemId: string, events: string[], logs?: BattleLog[]): boolean {
   const sys = getSystem(s, systemId);
   const here = s.fleets.filter((f) => f.systemId === systemId && unitCount(f.units) > 0);
   const sides = new Map<FactionId, Units>();
@@ -47,7 +47,7 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
   if (sys.defense > 0) add(sys.owner, { garrison: sys.defense });
   for (const f of here) add(f.owner, f.units);
   if (sides.size < 2) return false;
-  const garrisonLeft = fight(s, sides, here, sys.owner, sys.name, events);
+  const garrisonLeft = fight(s, sides, here, sys.owner, sys.name, events, logs && { logs, at: systemId });
   if (garrisonLeft !== null) sys.defense = garrisonLeft;
   return true;
 }
@@ -56,7 +56,7 @@ export function resolveCombat(s: GameState, systemId: string, events: string[]):
  * Fleets of two factions meeting head-on in a lane. No garrison, no defender bonus.
  * Mutates the fleets. Returns true if a battle happened.
  */
-export function resolveLaneBattle(s: GameState, fleets: Fleet[], place: string, events: string[]): boolean {
+export function resolveLaneBattle(s: GameState, fleets: Fleet[], place: string, events: string[], log?: { logs: BattleLog[]; at: [string, string] }): boolean {
   const sides = new Map<FactionId, Units>();
   for (const f of fleets) {
     const pool = sides.get(f.owner) ?? {};
@@ -64,14 +64,23 @@ export function resolveLaneBattle(s: GameState, fleets: Fleet[], place: string, 
     sides.set(f.owner, pool);
   }
   if (sides.size < 2) return false;
-  fight(s, sides, fleets, null, place, events);
+  fight(s, sides, fleets, null, place, events, log);
   return true;
 }
 
 /** Up to 3 rounds of simultaneous fire; losses come off the fleets. Returns the garrison left (null if none fought). */
-function fight(s: GameState, sides: Map<FactionId, Units>, here: Fleet[], owner: FactionId | null, place: string, events: string[]): number | null {
+function fight(
+  s: GameState,
+  sides: Map<FactionId, Units>,
+  here: Fleet[],
+  owner: FactionId | null,
+  place: string,
+  events: string[],
+  log?: { logs: BattleLog[]; at: BattleLog['at'] },
+): number | null {
   let garrisonLeft: number | null = null;
   const before = new Map([...sides].map(([f, u]) => [f, { ...u }]));
+  const record: BattleLog | null = log ? { at: log.at, sides: [...sides].map(([faction, u]) => ({ faction, start: { ...u } })), rounds: [] } : null;
   // Owner first, so attackers always hit the defender before each other.
   const order = [...sides.keys()].sort((a, b) => Number(b === owner) - Number(a === owner));
 
@@ -85,8 +94,19 @@ function fight(s: GameState, sides: Map<FactionId, Units>, here: Fleet[], owner:
       robotic: isRobotic(sides.get(f)!),
     }));
     const shieldMod = s.techs.includes('shields2') ? SHIELD_MOD_LAYERED : SHIELD_MOD;
+    const start = new Map([...sides].map(([f, u]) => [f, { ...u }]));
     for (const h of hits) applyDamage(sides.get(h.to)!, h.dmg, h.robotic, h.to === 'league' ? shieldMod : SHIELD_MOD);
+    if (record) {
+      const losses: Partial<Record<FactionId, Units>> = {};
+      for (const [f, u] of sides) {
+        const lost: Units = {};
+        for (const [id, n] of entries(start.get(f)!)) if (n - (u[id] ?? 0) > 0) lost[id] = n - (u[id] ?? 0);
+        losses[f] = lost;
+      }
+      record.rounds.push(losses);
+    }
   }
+  if (record) log!.logs.push(record);
 
   const lossText: string[] = [];
   for (const [faction, pool] of sides) {

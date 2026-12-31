@@ -1,7 +1,8 @@
 import { CHAPTERS, DIFFICULTIES, EVENTS, FACTION_NAMES, TECHS, UNITS, ZEAL_BANDS, zealBand, type Branch, type TechId } from '@jihad/content';
-import { entries, hasTech, incomeOf, techBlocked, techCost, turnsLeft, upkeepOf, type Fleet, type StarSystem } from '@jihad/sim';
+import { entries, hasTech, incomeOf, techBlocked, techCost, turnsLeft, unitCount, upkeepOf, type BattleLog, type Fleet, type StarSystem } from '@jihad/sim';
 import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
+import { battleMode, lossesOf, toggleBattleMode } from './battle';
 import { isMuted, sfx, toggleMute } from './sfx';
 import { newCampaign, showDecision } from './intro';
 import { VERSION, metaCounts, notesUnseen, showAchievements, showCodex, showLegacy, showReleaseNotes } from './meta';
@@ -30,7 +31,7 @@ export function renderPanel() {
   const danger = threats(game);
   panel.innerHTML = `
     <header>
-      <div class="title"><h1>The Jihad Begins</h1><button data-act="mute" class="icon" aria-label="Toggle sound">${isMuted() ? '🔇' : '🔊'}</button></div>
+      <div class="title"><h1>The Jihad Begins</h1><span><button data-act="battlemode" class="icon ${battleMode() === 'quick' ? 'off' : ''}" title="Battle playback: ${battleMode() === 'full' ? 'full (click for quick)' : 'quick (click for full)'}">⚔</button><button data-act="mute" class="icon" aria-label="Toggle sound">${isMuted() ? '🔇' : '🔊'}</button></span></div>
       ${
         ch
           ? `<div class="chapter-card">
@@ -79,14 +80,44 @@ export function renderPanel() {
     ${game.winner ? `<p class="banner">${game.winner === PLAYER ? 'Victory. Omnius has fallen.' : 'Defeat. Salusa Secundus has fallen.'}</p>` : ''}
     ${message ? `<p class="msg">${message}</p>` : ''}
     ${sys ? systemHtml(sys) : ''}
+    ${busy ? '' : battlesHtml(report?.battleLogs ?? [])}
     ${
-      report?.events.length
+      !busy && report?.events.length
         ? `<section><h2>Turn ${report.turn}</h2><ul class="log">${report.events.map((e) => `<li><span>${icon(e)}</span>${e}</li>`).join('')}</ul></section>`
         : ''
     }
     ${helpHtml()}
     <footer class="row"><button data-act="codex" title="Codex">📜 ${metaCounts().codex}</button><button data-act="achievements" title="Achievements">🏆 ${metaCounts().achievements}</button><button data-act="legacy" title="Legacy perks">✦ ${metaCounts().legacy}</button><button data-act="new" class="secondary">New game</button></footer>
     <button data-act="notes" class="version" title="Release notes">v${VERSION}${notesUnseen() ? ' <i class="new-dot" aria-label="new"></i>' : ''}</button>`;
+}
+
+/** Battle report: League battles this turn, ships before and after per side. Click one to look at it. */
+function battlesHtml(logs: BattleLog[]) {
+  const mine = logs.filter((l) => l.sides.some((s) => s.faction === PLAYER));
+  if (!mine.length) return '';
+  const side = (log: BattleLog, s: BattleLog['sides'][number]) => {
+    const lost = lossesOf(log, s.faction);
+    return `<span class="bt-side ${s.faction}">${entries(s.start)
+      .filter(([, n]) => n > 0)
+      .map(([id, n]) => {
+        const left = n - (lost[id] ?? 0);
+        const icon = id === 'garrison' ? '<b title="Garrison">⛨</b>' : `<img src="${shipUrl(id as ShipId)}" alt="" title="${UNITS[id].name}">`;
+        return `<span class="unit">${icon}${n}<span class="dim">→</span><b class="${left < n ? 'lost' : ''}">${left}</b></span>`;
+      })
+      .join('')}</span>`;
+  };
+  const rows = mine.map((log) => {
+    const at = typeof log.at === 'string' ? log.at : log.at[0];
+    const place = typeof log.at === 'string' ? systemName(log.at) : `${systemName(log.at[0])}–${systemName(log.at[1])}`;
+    const standing = log.sides.filter((s) => unitCount(s.start) - unitCount(lossesOf(log, s.faction)) > 0).map((s) => s.faction);
+    const [verdict, cls] = standing.length > 1 ? ['Stalemate', 'draw'] : standing.includes(PLAYER) ? ['Victory', 'won'] : ['Defeat', 'lost'];
+    const ours = log.sides.find((s) => s.faction === PLAYER)!;
+    return `<div class="battle-row" data-act="focus" data-id="${at}" role="button" tabindex="0" title="Show on the map">
+      <div><b>${place}</b><span class="verdict ${cls}">${verdict}</span></div>
+      <div class="bt-sides">${side(log, ours)}<span class="dim small">vs</span>${log.sides.filter((s) => s !== ours).map((s) => side(log, s)).join('')}</div>
+    </div>`;
+  });
+  return `<section><h2>Battles</h2>${rows.join('')}</section>`;
 }
 
 /** 3×3 icon grid, one column per branch; the tooltip carries the details. */
@@ -174,6 +205,15 @@ panel.addEventListener('click', (e) => {
   else if (act === 'codex') showCodex();
   else if (act === 'achievements') showAchievements();
   else if (act === 'legacy') showLegacy(renderPanel);
+  else if (act === 'battlemode') {
+    toggleBattleMode();
+    sfx.click();
+    renderPanel();
+  } else if (act === 'focus' && id) {
+    sfx.click();
+    store.focusSystem = id;
+    select(id);
+  }
   else if (act === 'notes') showReleaseNotes(renderPanel);
   else if (act === 'mute') {
     toggleMute();

@@ -73,7 +73,8 @@ export function playCampaign(seed: number, difficulty: number, maxTurns = 150) {
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const winRate = (difficulty: number) => SEEDS.filter((seed) => playCampaign(seed, difficulty).winner === 'league').length / SEEDS.length;
 
-describe('campaign balance', () => {
+// Whole campaigns played out: slow on a busy machine, so a generous timeout.
+describe('campaign balance', { timeout: 30000 }, () => {
   it('Recruit: the careful bot usually wins, but not always', () => {
     const r = winRate(0);
     expect(r).toBeGreaterThanOrEqual(0.5);

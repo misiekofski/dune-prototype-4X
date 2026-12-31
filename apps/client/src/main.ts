@@ -5,7 +5,7 @@ import { H, MapScene, W } from './map';
 import { renderPanel } from './panel';
 import { renderAction } from './actioncard';
 import { awardLegacy, checkMeta } from './meta';
-import { endTurn, hadSave, nextIdleFleet, select, store, subscribe } from './store';
+import { busy, endTurn, hadSave, nextIdleFleet, select, store, subscribe } from './store';
 
 let game: Phaser.Game | null = null;
 // Canvas text can't swap fonts later, so start the map once the web fonts are in (or failed, e.g. offline).
@@ -50,7 +50,8 @@ addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).closest('button, [role=button], input')) return;
   if (e.code === 'Space' || e.code === 'Enter') {
     e.preventDefault();
-    endTurn();
+    if (busy) scene()?.skipBattles();
+    else endTurn();
   } else if (e.code === 'KeyN' || e.code === 'Tab') {
     e.preventDefault();
     nextIdleFleet();

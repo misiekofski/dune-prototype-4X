@@ -468,3 +468,18 @@ button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
 .notes h4 { margin: 10px 0 2px; font: 600 12px var(--font-display); color: var(--accent); text-transform: uppercase; letter-spacing: 0.2em; }
 .notes ul { margin: 0; padding-left: 20px; }
 .notes li { margin: 3px 0; font: 500 15.5px/1.4 var(--font-story); }
+
+/* Battle playback toggle + battle report */
+button.icon.off { opacity: 0.4; }
+.battle-row { margin: 6px 0; padding: 8px 10px; background: var(--card); border: 1px solid var(--line); clip-path: var(--bevel-sm); cursor: pointer; }
+.battle-row:hover { border-color: var(--accent); }
+.battle-row > div:first-child { display: flex; justify-content: space-between; align-items: baseline; font: 600 13px var(--font-display); color: var(--sand); }
+.verdict { font: 700 11px var(--font-display); letter-spacing: 0.15em; text-transform: uppercase; }
+.verdict.won { color: #8fe39a; }
+.verdict.lost { color: #ff8a80; }
+.verdict.draw { color: #ffd27a; }
+.bt-sides { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; }
+.bt-side { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.bt-side .unit { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
+.bt-side img { width: 26px; height: 13px; object-fit: contain; }
+.bt-side b.lost { color: #ff8a80; }

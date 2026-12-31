@@ -47,6 +47,7 @@ function fogReport(report: TurnReport, before: GameState, after: GameState): Tur
     battles: report.battles.filter((id) => known.has(id)),
     laneBattles: report.laneBattles.filter(([a, b]) => known.has(a) || known.has(b)),
     captures: report.captures.filter((id) => known.has(id)),
+    battleLogs: (report.battleLogs ?? []).filter((b) => (typeof b.at === 'string' ? known.has(b.at) : known.has(b.at[0]) || known.has(b.at[1]))),
   };
 }
 

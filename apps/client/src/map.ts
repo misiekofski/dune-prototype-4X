@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
-import { entries, findPath, fleetSpeed, knownOwner, turnsLeft, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { entries, findPath, fleetSpeed, knownOwner, turnsLeft, unitCount, type BattleLog, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
+import { battleMode, logSize, playBattle, type Playback } from './battle';
 import { placeAction } from './actioncard';
 import { PLANET_LOOKS, effectCanvases, planetCanvas, planetMap, shipCanvas, type Look, type ShipId } from './art';
 import { planetShader, registerPlanetShader, setRim, webgl } from './fx';
@@ -78,6 +79,9 @@ export class MapScene extends Phaser.Scene {
   private markers: Phaser.GameObjects.GameObject[] = []; // objective rings + threat labels, rebuilt on refresh
   private knownThreats = new Set<string>();
   private fog: Phaser.GameObjects.RenderTexture | null = null;
+  private playback: Playback | null = null;
+  private skipAll = false; // Space or a click skips the rest of this turn's battles
+  private cancelWait: (() => void) | null = null;
   private fogSig = '';
 
   // Input / camera state.
@@ -152,6 +156,24 @@ export class MapScene extends Phaser.Scene {
   zoomBy(factor: number) {
     this.targetZoom = Phaser.Math.Clamp(this.targetZoom * factor, MIN_ZOOM, MAX_ZOOM);
     this.anchor = { x: W / 2, y: H / 2 };
+  }
+
+  /** Space / click during the turn animation: jump past the battles. */
+  skipBattles() {
+    this.skipAll = true;
+    this.playback?.skip();
+    this.cancelWait?.();
+  }
+
+  private wait(ms: number): Promise<void> {
+    if (this.skipAll || ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t = this.time.delayedCall(ms, () => resolve());
+      this.cancelWait = () => {
+        t.remove(false);
+        resolve();
+      };
+    });
   }
 
   resetView() {
@@ -550,24 +572,62 @@ export class MapScene extends Phaser.Scene {
     }
     if (moves.length) sfx.whoosh();
 
-    // Lane interceptions first (they happened mid-move), then battles at worlds.
+    // Battles with League ships play out in full (biggest first, at most 3); the rest get a quick effect.
     const sysAt = (id: string) => game.systems.find((s) => s.id === id)!;
-    const battles: (() => void)[] = [
-      ...(report.laneBattles ?? []).map(([a, b]) => () => {
+    const logs = report.battleLogs ?? [];
+    const detailed =
+      battleMode() === 'full'
+        ? logs.filter((l) => l.sides.some((s) => s.faction === PLAYER)).sort((a, b) => logSize(b) - logSize(a)).slice(0, 3)
+        : [];
+    const sameAt = (a: BattleLog['at'], b: BattleLog['at']) => (typeof a === 'string' ? a === b : typeof b !== 'string' && a[0] === b[0] && a[1] === b[1]);
+    const played = (at: BattleLog['at']) => detailed.some((l) => sameAt(l.at, at));
+    // Lane interceptions first (they happened mid-move), then battles at worlds.
+    const quick: (() => void)[] = [
+      ...(report.laneBattles ?? []).filter((l) => !played(l)).map(([a, b]) => () => {
         const [p, q] = [sysAt(a), sysAt(b)];
         this.battleFx((px(p.x) + px(q.x)) / 2, (py(p.y) + py(q.y)) / 2, 40, 'INTERCEPT');
       }),
-      ...(report.battles ?? []).map((id) => () => this.battleFx(px(sysAt(id).x), py(sysAt(id).y), radiusOf(sysAt(id)) + 26)),
+      ...(report.battles ?? []).filter((id) => !played(id)).map((id) => () => this.battleFx(px(sysAt(id).x), py(sysAt(id).y), radiusOf(sysAt(id)) + 26)),
     ];
-    this.time.delayedCall(moves.length ? MOVE_MS : 0, () => {
-      const step = Math.min(BATTLE_MS, BATTLE_SPAN / Math.max(1, battles.length));
-      battles.forEach((fx, i) => this.time.delayedCall(i * step, fx));
-      this.time.delayedCall(battles.length ? (battles.length - 1) * step + BATTLE_MS * 0.7 : 0, () => {
-        for (const id of report.captures ?? []) this.captureFx(id);
-        setBusy(false);
-        this.afterTurn(report);
-      });
-    });
+    this.skipAll = false;
+    void (async () => {
+      await this.wait(moves.length ? MOVE_MS : 0);
+      const step = Math.min(BATTLE_MS, BATTLE_SPAN / Math.max(1, quick.length));
+      quick.forEach((fx, i) => this.time.delayedCall(this.skipAll ? 0 : i * step, fx));
+      await this.wait(quick.length ? (quick.length - 1) * step + BATTLE_MS * 0.7 : 0);
+      if (detailed.length && !this.skipAll) {
+        const cam = this.cameras.main;
+        const view = { x: cam.scrollX + W / 2, y: cam.scrollY + H / 2, zoom: this.targetZoom };
+        for (const log of detailed) {
+          if (this.skipAll) break;
+          await this.playLog(log);
+        }
+        this.focusOn(view.x, view.y, view.zoom);
+        // Hand control back only once the camera has settled, or the first click lands on the wrong thing.
+        this.skipAll = false;
+        await this.wait(800);
+      }
+      for (const id of report.captures ?? []) this.captureFx(id);
+      this.skipAll = false;
+      setBusy(false);
+      this.afterTurn(report);
+    })();
+  }
+
+  /** Zooms to one battle and replays it round by round. */
+  private async playLog(log: BattleLog) {
+    const sys = (id: string) => store.game.systems.find((s) => s.id === id)!;
+    const [x, y, title] =
+      typeof log.at === 'string'
+        ? [px(sys(log.at).x), py(sys(log.at).y), `Battle of ${sys(log.at).name}`]
+        : [(px(sys(log.at[0]).x) + px(sys(log.at[1]).x)) / 2, (py(sys(log.at[0]).y) + py(sys(log.at[1]).y)) / 2, `Intercept: ${sys(log.at[0]).name}–${sys(log.at[1]).name}`];
+    this.focusOn(x, y, Math.max(this.targetZoom, 1.6));
+    await this.wait(450);
+    if (this.skipAll) return;
+    this.cameras.main.shake(200, 0.003);
+    this.playback = playBattle(this, log, x, y, title, PLAYER);
+    await this.playback.done;
+    this.playback = null;
   }
 
   private afterTurn(report: TurnReport) {
@@ -804,6 +864,7 @@ export class MapScene extends Phaser.Scene {
     };
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      if (busy) return this.skipBattles(); // a click during the turn animation skips the battles
       this.vel = { x: 0, y: 0 };
       this.focusTarget = null;
       Object.assign(this.ptr, { downX: p.x, downY: p.y, dragging: false, snap: null });

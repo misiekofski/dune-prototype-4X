@@ -33,7 +33,7 @@ export function incomeOf(s: GameState, zeal = s.zeal): Record<FactionId, number>
 /** Pure: movement, combat, capture, production, builds, merges, victory, campaign. */
 export function resolveTurn(prev: GameState): { state: GameState; report: TurnReport } {
   const s = structuredClone(prev);
-  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], laneBattles: [], captures: [], merged: [], chapterComplete: null };
+  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], laneBattles: [], captures: [], battleLogs: [], merged: [], chapterComplete: null };
   const { events } = report;
   if (s.winner) return { state: s, report: { ...report, events: ['The war is over.'] } };
 
@@ -41,7 +41,7 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
 
   const zealBefore = s.zeal;
   for (const sys of s.systems) {
-    if (resolveCombat(s, sys.id, events)) report.battles.push(sys.id);
+    if (resolveCombat(s, sys.id, events, report.battleLogs)) report.battles.push(sys.id);
     s.fleets = s.fleets.filter((f) => unitCount(f.units) > 0);
     const before = sys.owner;
     if (!capture(s, sys, events)) continue;
@@ -145,7 +145,7 @@ function moveFleets(s: GameState, report: TurnReport): void {
       // Only a head-on meeting of different factions; allies sharing a lane pass freely.
       if (!ba.length || ab.every((a) => ba.every((b) => a.owner === b.owner))) continue;
       const [a, b] = [getSystem(s, f.systemId), getSystem(s, f.path[0])];
-      resolveLaneBattle(s, inLane, `the ${a.name}–${b.name} lane`, report.events);
+      resolveLaneBattle(s, inLane, `the ${a.name}–${b.name} lane`, report.events, { logs: report.battleLogs, at: [a.id, b.id] });
       report.laneBattles.push([a.id, b.id]);
       const alive = inLane.filter((m) => unitCount(m.units) > 0);
       if (new Set(alive.map((m) => m.owner)).size > 1) alive.forEach((m) => blocked.add(m)); // stalemate: nobody gets through

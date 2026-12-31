@@ -68,6 +68,13 @@ export type Command =
   | { type: 'research'; tech: TechId }
   | { type: 'reroll' }; // swap the pending decision for another
 
+/** One battle, round by round, for the client's battle playback. */
+export interface BattleLog {
+  at: string | [string, string]; // system id, or the two ends of a lane
+  sides: { faction: FactionId; start: Units }[]; // a defending garrison shows as the 'garrison' unit
+  rounds: Partial<Record<FactionId, Units>>[]; // losses per side in each round
+}
+
 export interface TurnReport {
   turn: number;
   events: string[];
@@ -76,6 +83,7 @@ export interface TurnReport {
   battles: string[]; // system ids
   laneBattles: [string, string][]; // fleets met head-on between these two systems
   captures: string[]; // system ids
+  battleLogs: BattleLog[];
   merged: { from: string; into: string }[]; // idle fleets joined in the same system
   chapterComplete: number | null; // index of the chapter finished this turn
 }

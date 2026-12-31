@@ -2,6 +2,18 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.7.0 (2026-12-31)
+
+### New
+- Battle playback. The camera zooms to each battle with your ships. Both sides line up and fire round by round, and ships explode as they are lost.
+- Each ship type fires its own way: frigate lasers, ballista missiles, siege monitor beams, ram charges, red machine lasers and heavy beams, gold flak from planetary guns.
+- Holtzman shields shimmer blue when they soak up machine fire.
+- Battle report in the side panel: ships before and after for each side, and the result. Click a battle to look at it on the map.
+- Press Space or click the map to skip the battles. The ⚔ button at the top of the panel switches between full and quick playback.
+
+### Fixes
+- The turn report no longer gives away battle results before the playback ends.
+
 ## 0.6.0 (2026-12-31)
 
 ### New

@@ -433,3 +433,22 @@ describe('fog of war', () => {
     expect(after.intel[seen].owner).toBe(before);
   });
 });
+
+describe('battle logs', () => {
+  it('record each round, and the losses add up to what the fleets lost', () => {
+    const s = newGame(7);
+    const target = neighbors(s, 'salusa')[0];
+    Object.assign(getSystem(s, target), { owner: 'unallied', defense: 0 }); // no garrison: just the two fleets
+    s.fleets.push({ id: 'm1', owner: 'machines', systemId: target, units: { robotShip: 5 }, path: [] });
+    s.fleets.push({ id: 'l1', owner: 'league', systemId: target, units: { frigate: 4, ballista: 1 }, path: [] });
+    const { state, report } = resolveTurn(s);
+    const log = report.battleLogs.find((l) => l.at === target)!;
+    expect(log).toBeDefined();
+    expect(log.rounds.length).toBeGreaterThan(0);
+    expect(log.rounds.length).toBeLessThanOrEqual(3);
+    const lost = (unit: 'frigate' | 'ballista') => log.rounds.reduce((a, r) => a + (r.league?.[unit] ?? 0), 0);
+    const left = state.fleets.filter((x) => x.owner === 'league' && x.systemId === target).reduce((a, x) => a + (x.units.frigate ?? 0), 0);
+    expect(4 - lost('frigate')).toBe(left);
+    expect(log.sides.find((x) => x.faction === 'league')!.start).toEqual({ frigate: 4, ballista: 1 });
+  });
+});
