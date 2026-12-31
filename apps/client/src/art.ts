@@ -291,6 +291,61 @@ export function planetCanvas(look: Look): HTMLCanvasElement {
   });
 }
 
+/**
+ * Flat, horizontally seamless surface map (longitude x latitude) for the sphere shader:
+ * the shader wraps it around a lit globe and scrolls it, so the planet really turns.
+ */
+export function planetMap(look: Look): HTMLCanvasElement {
+  return make(`map-${look}`, 256, 128, (c) => {
+    const [base, band, light] = PLANET_LOOKS[look];
+    const rand = seeded([...look].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 11));
+    const TAU = Math.PI * 2;
+    c.fillStyle = base;
+    c.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 12; i++) {
+      const y = rand() * 128;
+      const h = 3 + rand() * 14;
+      const phase = rand() * TAU;
+      const k = 1 + Math.floor(rand() * 3); // whole waves per lap keep the seam invisible
+      c.globalAlpha = 0.25 + rand() * 0.45;
+      c.fillStyle = rand() < 0.5 ? band : light;
+      c.beginPath();
+      c.moveTo(0, y + Math.sin(phase) * 4);
+      for (let x = 0; x <= 256; x += 8) c.lineTo(x, y + Math.sin((x / 256) * TAU * k + phase) * 4);
+      for (let x = 256; x >= 0; x -= 8) c.lineTo(x, y + h + Math.sin((x / 256) * TAU * (k + 1) + phase) * 3);
+      c.fill();
+    }
+    const spots = look === 'gas' || look === 'ocean' ? 5 : 26;
+    for (let i = 0; i < spots; i++) {
+      c.globalAlpha = look === 'lava' ? 0.9 : 0.35;
+      c.fillStyle = look === 'lava' ? light : rand() < 0.5 ? base : band;
+      const x = rand() * 256;
+      const y = 12 + rand() * 104;
+      const r = 2 + rand() * (look === 'gas' ? 14 : 9);
+      for (const dx of [-256, 0, 256]) {
+        c.beginPath();
+        c.ellipse(x + dx, y, r * 1.4, r, 0, 0, TAU); // stretched: the shader squeezes longitude near the rim
+        c.fill();
+      }
+    }
+    if (look === 'ocean' || look === 'jungle') {
+      // Cloud wisps.
+      c.fillStyle = '#ffffff';
+      for (let i = 0; i < 18; i++) {
+        c.globalAlpha = 0.12 + rand() * 0.18;
+        const x = rand() * 256;
+        const y = 10 + rand() * 108;
+        for (const dx of [-256, 0, 256]) {
+          c.beginPath();
+          c.ellipse(x + dx, y, 10 + rand() * 18, 2 + rand() * 3, 0, 0, TAU);
+          c.fill();
+        }
+      }
+    }
+    c.globalAlpha = 1;
+  });
+}
+
 // ---- Effects ----
 
 function radial(key: string, size: number, stops: [number, string][]) {

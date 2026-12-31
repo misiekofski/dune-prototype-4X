@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
 import { entries, findPath, fleetSpeed, turnsLeft, unitCount, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
 import { placeAction } from './actioncard';
-import { PLANET_LOOKS, effectCanvases, planetCanvas, shipCanvas, type Look, type ShipId } from './art';
+import { PLANET_LOOKS, effectCanvases, planetCanvas, planetMap, shipCanvas, type Look, type ShipId } from './art';
+import { planetShader, registerPlanetShader, setRim, webgl } from './fx';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
 import { newCampaign, showChapter, showDecision } from './intro';
@@ -56,6 +57,7 @@ export class MapScene extends Phaser.Scene {
   private bodies = new Map<string, Phaser.GameObjects.Container>(); // planet + shade + rings, scaled on hover
   private capRings = new Map<string, Phaser.GameObjects.Image>();
   private shields = new Map<string, Phaser.GameObjects.Image>(); // fortress bubbles
+  private globes = new Map<string, Phaser.GameObjects.Shader>(); // WebGL planets, atmosphere in the owner's colour
   private fleets = new Map<string, FleetView>();
   private orbiters: { id: string; img: Phaser.GameObjects.Image; x: number; y: number; r: number; phase: number }[] = [];
   private lanes!: Phaser.GameObjects.Graphics;
@@ -85,7 +87,7 @@ export class MapScene extends Phaser.Scene {
   create() {
     // Phaser reuses this instance on scene.restart(), so reset per-run state.
     if (busy) setBusy(false); // a restart cancels any running turn animation
-    for (const m of [this.halos, this.bodies, this.capRings, this.shields, this.fleets, this.merging]) m.clear();
+    for (const m of [this.halos, this.bodies, this.capRings, this.shields, this.globes, this.fleets, this.merging]) m.clear();
     radii.clear();
     this.orbiters = [];
     this.preview = null;
@@ -98,6 +100,11 @@ export class MapScene extends Phaser.Scene {
 
     this.registerTextures();
     this.drawBackground();
+    if (webgl(this)) {
+      // Darkened edges pull the eye to the middle. (Camera bloom was tried: it blurs the world names.)
+      this.cameras.main.setBackgroundColor(0x080605); // post-FX render into a texture: keep it opaque or additive glows turn into dark boxes
+      this.cameras.main.postFX.addVignette(0.5, 0.5, 0.95, 0.32);
+    }
     this.lanes = this.add.graphics();
     this.paths = this.add.graphics().setDepth(6);
     for (const sys of store.game.systems) this.addSystem(sys);
@@ -158,7 +165,11 @@ export class MapScene extends Phaser.Scene {
   private registerTextures() {
     const add = (key: string, cv: HTMLCanvasElement) => this.textures.exists(key) || this.textures.addCanvas(key, cv);
     for (const [key, cv] of Object.entries(effectCanvases())) add(key, cv);
-    for (const look of LOOKS) add(`planet-${look}`, planetCanvas(look));
+    for (const look of LOOKS) {
+      add(`planet-${look}`, planetCanvas(look));
+      add(`map-${look}`, planetMap(look));
+    }
+    if (webgl(this)) registerPlanetShader(this);
     for (const id of ['frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
   }
 
@@ -192,6 +203,28 @@ export class MapScene extends Phaser.Scene {
         .setTint(pick([0xffffff, 0xbfd9ff, 0xffe2b0]));
       this.tweens.add({ targets: s, alpha: { from: 1, to: 0.1 }, duration: 800 + Math.random() * 2400, yoyo: true, repeat: -1, delay: Math.random() * 2000 });
     }
+    this.shootingStar(x0, y0, w, h);
+  }
+
+  /** Now and then a meteor streaks across the far sky. */
+  private shootingStar(x0: number, y0: number, w: number, h: number) {
+    this.time.delayedCall(4000 + Math.random() * 7000, () => {
+      const a = Phaser.Math.DegToRad(pick([20, 30, 150, 160]) + Math.random() * 10);
+      const x = x0 + w * (0.2 + Math.random() * 0.6);
+      const y = y0 + h * (0.1 + Math.random() * 0.4);
+      const len = 260 + Math.random() * 200;
+      const streak = this.add.image(x, y, 'glow').setDisplaySize(90, 3).setRotation(a).setBlendMode(ADD).setScrollFactor(0.3).setAlpha(0).setTint(0xffe2b0);
+      this.tweens.add({
+        targets: streak,
+        x: x + Math.cos(a) * len,
+        y: y + Math.sin(a) * len,
+        alpha: { from: 0.9, to: 0 },
+        duration: 900,
+        ease: 'Sine.easeIn',
+        onComplete: () => streak.destroy(),
+      });
+      this.shootingStar(x0, y0, w, h);
+    });
   }
 
   private addSystem(sys: StarSystem) {
@@ -208,12 +241,18 @@ export class MapScene extends Phaser.Scene {
       this.capRings.set(sys.id, ring);
       parts.push(ring);
     }
-    const planet = this.add.image(0, 0, `planet-${lookOf(sys.id)}`).setDisplaySize(r * 2, r * 2);
-    this.tweens.add({ targets: planet, angle: 360, duration: 50000 + Math.random() * 70000, repeat: -1 });
     const shield = this.add.image(0, 0, 'shield').setDisplaySize(r * 3.4, r * 3.4).setBlendMode(ADD).setVisible(false);
     this.tweens.add({ targets: shield, scale: shield.scale * 1.06, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.shields.set(sys.id, shield);
-    parts.push(planet, this.add.image(0, 0, 'shade').setDisplaySize(r * 2, r * 2), shield);
+    if (webgl(this)) {
+      const globe = planetShader(this, `map-${lookOf(sys.id)}`, r, [...sys.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 3));
+      this.globes.set(sys.id, globe);
+      parts.push(globe, shield);
+    } else {
+      const planet = this.add.image(0, 0, `planet-${lookOf(sys.id)}`).setDisplaySize(r * 2, r * 2);
+      this.tweens.add({ targets: planet, angle: 360, duration: 50000 + Math.random() * 70000, repeat: -1 });
+      parts.push(planet, this.add.image(0, 0, 'shade').setDisplaySize(r * 2, r * 2), shield);
+    }
     const body = this.add.container(x, y, parts);
     this.bodies.set(sys.id, body);
 
@@ -330,6 +369,8 @@ export class MapScene extends Phaser.Scene {
     for (const sys of game.systems) {
       this.halos.get(sys.id)!.setTint(OWNER_COLOR[sys.owner]);
       this.capRings.get(sys.id)?.setTint(OWNER_COLOR[sys.owner]);
+      const globe = this.globes.get(sys.id);
+      if (globe) setRim(globe, OWNER_COLOR[sys.owner]);
       this.shields.get(sys.id)!.setVisible(sys.upgrades.fortress > 0).setTint(OWNER_COLOR[sys.owner]).setAlpha(0.25 + 0.2 * sys.upgrades.fortress);
       if (sys.shipyard && !this.orbiters.some((o) => o.id === sys.id)) {
         const x = px(sys.x);
@@ -581,6 +622,23 @@ export class MapScene extends Phaser.Scene {
       this.sparks.explode(40, x, y);
       const flash = this.add.image(x, y, 'glow').setBlendMode(ADD).setTint(0xffd27a).setScale(0.2).setDepth(19);
       this.tweens.add({ targets: flash, scale: 1.3, alpha: 0, duration: 450, onComplete: () => flash.destroy() });
+      // Shockwave ring, then glowing debris that drifts and cools.
+      const wave = this.add.image(x, y, 'ring').setBlendMode(ADD).setTint(0xffb35a).setScale(0.1).setDepth(19);
+      this.tweens.add({ targets: wave, scale: (r * 2.6) / 128, alpha: { from: 0.9, to: 0 }, duration: 650, ease: 'Cubic.easeOut', onComplete: () => wave.destroy() });
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const dist = r * (0.6 + Math.random() * 0.9);
+        const bit = this.add.image(x, y, 'spark').setBlendMode(ADD).setTint(pick([0xffd27a, 0xff8a4a, 0xffffff])).setScale(0.35 + Math.random() * 0.4).setDepth(19);
+        this.tweens.add({
+          targets: bit,
+          x: x + Math.cos(a) * dist,
+          y: y + Math.sin(a) * dist,
+          alpha: 0,
+          duration: 1100 + Math.random() * 700,
+          ease: 'Cubic.easeOut',
+          onComplete: () => bit.destroy(),
+        });
+      }
     });
   }
 
@@ -601,6 +659,14 @@ export class MapScene extends Phaser.Scene {
     this.tweens.add({ targets: wave, scale: 1.4, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => wave.destroy() });
     const body = this.bodies.get(systemId);
     if (body) this.tweens.add({ targets: body, scale: { from: 1.3, to: 1 }, duration: 700, ease: 'Elastic.easeOut' });
+    // A pillar of light in the new owner's colour, and a burst of embers.
+    const beam = this.add.image(x, y - 40, 'glow').setBlendMode(ADD).setTint(OWNER_COLOR[sys.owner]).setDisplaySize(18, 0).setDepth(17).setOrigin(0.5, 0.5);
+    this.tweens.add({ targets: beam, displayHeight: 240, alpha: { from: 1, to: 0 }, duration: 1100, ease: 'Cubic.easeOut', onComplete: () => beam.destroy() });
+    const burst = this.add
+      .particles(x, y, 'spark', { lifespan: { min: 500, max: 1100 }, speed: { min: 40, max: 160 }, scale: { start: 0.7, end: 0 }, tint: OWNER_COLOR[sys.owner], blendMode: ADD, emitting: false })
+      .setDepth(18);
+    burst.explode(36);
+    this.time.delayedCall(1300, () => burst.destroy());
     this.floatText(x, y - radiusOf(sys) - 14, sys.owner === PLAYER ? 'LIBERATED' : 'ASSIMILATED', OWNER_CSS[sys.owner]);
     if (sys.owner === PLAYER) {
       sfx.capture();

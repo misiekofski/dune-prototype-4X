@@ -3,6 +3,7 @@ import { ACHIEVEMENTS, CODEX, DIFFICULTIES, LEGACY_WIN_BONUS, PERKS, type CodexE
 import type { GameState } from '@jihad/sim';
 import { sfx } from './sfx';
 import { toast } from './ui';
+import changelog from '../../../CHANGELOG.md?raw';
 
 const KEY = 'jihad.meta';
 interface Meta {
@@ -143,6 +144,48 @@ function hint(u: CodexUnlock): string {
     default:
       return '';
   }
+}
+
+// ---- Version and release notes ----
+
+
+export const VERSION = __APP_VERSION__;
+const SEEN_KEY = 'jihad.seenVersion';
+
+/** True until the player opens the notes of this version once. */
+export function notesUnseen(): boolean {
+  try {
+    return localStorage.getItem(SEEN_KEY) !== VERSION;
+  } catch {
+    return false;
+  }
+}
+
+/** Just enough Markdown for CHANGELOG.md: ## version, ### group, - bullet, plain lines. Our own file, not user input. */
+function notesHtml(md: string): string {
+  const out: string[] = [];
+  let list = false;
+  const close = () => list && (out.push('</ul>'), (list = false));
+  for (const line of md.slice(md.indexOf('\n## ')).split(/\r?\n/).slice(1)) {
+    const bold = line.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    if (line.startsWith('### ')) close(), out.push(`<h4>${line.slice(4)}</h4>`);
+    else if (line.startsWith('## ')) close(), out.push(`<h3>${line.slice(3)}</h3>`);
+    else if (line.startsWith('- ')) {
+      if (!list) out.push('<ul>'), (list = true);
+      out.push(`<li>${bold.slice(2)}</li>`);
+    } else if (line.trim()) close(), out.push(`<p class="dim small">${bold}</p>`);
+  }
+  close();
+  return out.join('');
+}
+
+export function showReleaseNotes(onClose?: () => void) {
+  try {
+    localStorage.setItem(SEEN_KEY, VERSION);
+  } catch {
+    // private mode: the "new" dot just stays
+  }
+  open(`<div class="chapter">Version ${VERSION}</div><h2>Release notes</h2><div class="notes">${notesHtml(changelog)}</div>`, onClose);
 }
 
 function open(html: string, onClose?: () => void) {

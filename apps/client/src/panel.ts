@@ -4,7 +4,7 @@ import { advise, objectiveLine, threats } from './advisor';
 import { shipUrl, type ShipId } from './art';
 import { isMuted, sfx, toggleMute } from './sfx';
 import { newCampaign, showDecision } from './intro';
-import { metaCounts, showAchievements, showCodex, showLegacy } from './meta';
+import { VERSION, metaCounts, notesUnseen, showAchievements, showCodex, showLegacy, showReleaseNotes } from './meta';
 import { PLAYER, busy, command, endTurn, hero, idleFleets, nextIdleFleet, select, store } from './store';
 
 const panel = document.getElementById('panel')!;
@@ -85,7 +85,8 @@ export function renderPanel() {
         : ''
     }
     ${helpHtml()}
-    <footer class="row"><button data-act="codex" title="Codex">📜 ${metaCounts().codex}</button><button data-act="achievements" title="Achievements">🏆 ${metaCounts().achievements}</button><button data-act="legacy" title="Legacy perks">✦ ${metaCounts().legacy}</button><button data-act="new" class="secondary">New game</button></footer>`;
+    <footer class="row"><button data-act="codex" title="Codex">📜 ${metaCounts().codex}</button><button data-act="achievements" title="Achievements">🏆 ${metaCounts().achievements}</button><button data-act="legacy" title="Legacy perks">✦ ${metaCounts().legacy}</button><button data-act="new" class="secondary">New game</button></footer>
+    <button data-act="notes" class="version" title="Release notes">v${VERSION}${notesUnseen() ? ' <i class="new-dot" aria-label="new"></i>' : ''}</button>`;
 }
 
 /** 3×3 icon grid, one column per branch; the tooltip carries the details. */
@@ -166,6 +167,7 @@ panel.addEventListener('click', (e) => {
   else if (act === 'codex') showCodex();
   else if (act === 'achievements') showAchievements();
   else if (act === 'legacy') showLegacy(renderPanel);
+  else if (act === 'notes') showReleaseNotes(renderPanel);
   else if (act === 'mute') {
     toggleMute();
     sfx.click();
