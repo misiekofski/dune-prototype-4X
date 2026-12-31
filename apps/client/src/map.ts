@@ -66,6 +66,7 @@ export class MapScene extends Phaser.Scene {
   private capRings = new Map<string, Phaser.GameObjects.Image>();
   private shields = new Map<string, Phaser.GameObjects.Image>(); // fortress bubbles
   private globes = new Map<string, Phaser.GameObjects.Shader>(); // WebGL planets, atmosphere in the owner's colour
+  private sysParts = new Map<string, { objs: Phaser.GameObjects.Components.Visible[]; hit: Phaser.GameObjects.Arc }>(); // hidden until explored
   private fleets = new Map<string, FleetView>();
   private orbiters: { id: string; img: Phaser.GameObjects.Image; x: number; y: number; r: number; phase: number }[] = [];
   private lanes!: Phaser.GameObjects.Graphics;
@@ -100,7 +101,7 @@ export class MapScene extends Phaser.Scene {
   create() {
     // Phaser reuses this instance on scene.restart(), so reset per-run state.
     if (busy) setBusy(false); // a restart cancels any running turn animation
-    for (const m of [this.halos, this.bodies, this.capRings, this.shields, this.globes, this.fleets, this.merging]) m.clear();
+    for (const m of [this.halos, this.bodies, this.capRings, this.shields, this.globes, this.sysParts, this.fleets, this.merging]) m.clear();
     radii.clear();
     this.orbiters = [];
     this.preview = null;
@@ -303,7 +304,7 @@ export class MapScene extends Phaser.Scene {
       .setOrigin(0.5, 0);
 
     // Generous invisible hit area: easy to click, even for small worlds.
-    this.add
+    const hit = this.add
       .circle(x, y, Math.max(30, r + 16), 0, 0)
       .setData('kind', 'system')
       .setData('id', sys.id)
@@ -320,6 +321,7 @@ export class MapScene extends Phaser.Scene {
         if (!this.ptr.dragFleet) this.preview = null;
         hideTip();
       });
+    this.sysParts.set(sys.id, { objs: [halo, body, label], hit });
   }
 
   /** Springy scale for hover feedback. */
@@ -398,7 +400,9 @@ export class MapScene extends Phaser.Scene {
     const vis = sight();
 
     this.lanes.clear();
+    const explored = (id: string) => !!game.intel[id];
     for (const [a, b] of game.lanes) {
+      if (!explored(a) || !explored(b)) continue; // fog of war: unknown lanes stay hidden
       const A = pos.get(a)!;
       const B = pos.get(b)!;
       const [oa, ob] = [knownOwner(game, a, vis), knownOwner(game, b, vis)];
@@ -409,6 +413,11 @@ export class MapScene extends Phaser.Scene {
     }
 
     for (const sys of game.systems) {
+      const parts = this.sysParts.get(sys.id)!;
+      const known = explored(sys.id);
+      parts.objs.forEach((o) => o.setVisible(known));
+      if (parts.hit.input) parts.hit.input.enabled = known;
+      for (const o of this.orbiters) if (o.id === sys.id) o.img.setVisible(known);
       const color = knownColor(sys.id);
       this.halos.get(sys.id)!.setTint(color);
       this.capRings.get(sys.id)?.setTint(color);
@@ -418,7 +427,7 @@ export class MapScene extends Phaser.Scene {
       if (sys.shipyard && !this.orbiters.some((o) => o.id === sys.id)) {
         const x = px(sys.x);
         const y = py(sys.y);
-        this.orbiters.push({ id: sys.id, img: this.add.image(x, y, 'station').setScale(0.55), x, y, r: radiusOf(sys) + 9, phase: Math.random() * 6.3 });
+        this.orbiters.push({ id: sys.id, img: this.add.image(x, y, 'station').setScale(0.55).setVisible(known), x, y, r: radiusOf(sys) + 9, phase: Math.random() * 6.3 });
       }
     }
 
@@ -490,11 +499,11 @@ export class MapScene extends Phaser.Scene {
     const [x0, y0, w, h] = [-300, -250, W + 600, H + 500];
     if (!this.fog) {
       this.fog = this.add.renderTexture(x0, y0, w, h).setOrigin(0).setDepth(14);
-      this.tweens.add({ targets: this.fog, alpha: { from: 1, to: 0.88 }, duration: 4000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.tweens.add({ targets: this.fog, alpha: { from: 1, to: 0.94 }, duration: 4000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
     const fog = this.fog;
     fog.clear();
-    fog.fill(0x060409, 0.9);
+    fog.fill(0x060409, 0.97);
     for (let x = 0; x < w; x += 256) for (let y = 0; y < h; y += 256) fog.draw('fognoise', x, y);
     const brush = this.make.image({ key: 'glow' }, false);
     for (const sys of game.systems) {
@@ -955,6 +964,7 @@ export class MapScene extends Phaser.Scene {
     let best: StarSystem | null = null;
     let bestD = Infinity;
     for (const s of store.game.systems) {
+      if (!store.game.intel[s.id]) continue;
       const d = Phaser.Math.Distance.Between(wp.x, wp.y, px(s.x), py(s.y));
       if (d < Math.max(42, radiusOf(s) + 26) && d < bestD) [best, bestD] = [s, d];
     }

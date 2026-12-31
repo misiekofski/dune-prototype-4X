@@ -2,6 +2,13 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.8.1 (2026-12-31)
+
+### Fixes
+- Fog of war now really hides the map. Unexplored worlds, their names and the lanes leading to them are no longer drawn.
+- A lane appears once both of its worlds are explored. The haze over unexplored space is opaque.
+- You can no longer click or drag orders onto a world you have not found yet.
+
 ## 0.8.0 (2026-12-31)
 
 ### New
