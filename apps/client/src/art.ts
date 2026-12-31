@@ -63,9 +63,44 @@ function line(c: Ctx, pts: Pt[], color: string, width: number, glow = 0) {
   c.restore();
 }
 
+/**
+ * Titan warframe: a cymek's armored body, a glowing preservation canister where the human brain rides,
+ * and clawed limbs. Palette per Titan.
+ */
+function titanFrame(c: Ctx, metalStops: string[], trim: string, eye: string, spikes: number) {
+  const cy = 40;
+  for (const y of [28, 40, 52]) glowDot(c, 10, y, 12, eye);
+  hull(c, [[158, 40], [146, 34], [132, 30], [124, 16], [104, 10], [96, 2], [84, 10], [60, 12], [48, 4], [40, 14], [22, 18], [12, 28], [12, 40]], cy);
+  c.fillStyle = metal(c, 2, 78, metalStops);
+  c.fill();
+  c.strokeStyle = '#120808';
+  c.lineWidth = 1.6;
+  c.stroke();
+  // Claws reaching forward.
+  both(c, cy, (f) => line(c, [[118, f(24)], [140, f(14)], [156, f(20)]], trim, 3));
+  // Spines along the back.
+  for (let i = 0; i < spikes; i++) {
+    const x = 34 + i * 16;
+    both(c, cy, (f) => line(c, [[x, f(16)], [x - 6, f(4)]], trim, 2));
+  }
+  line(c, [[22, 40], [130, 40]], trim, 2);
+  // The brain canister: the human mind inside the machine.
+  const g = c.createRadialGradient(96, 40, 1, 96, 40, 13);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.35, eye);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(96, 40, 13, 0, Math.PI * 2);
+  c.fill();
+}
+
 // ---- Ships (drawn facing right) ----
 
 const SHIPS: Record<Exclude<UnitId, 'garrison'>, { w: number; h: number; draw: (c: Ctx) => void }> = {
+  barbarossa: { w: 160, h: 80, draw: (c) => titanFrame(c, ['#7a6a5a', '#4a3a2e', '#2a1e16', '#120c08'], '#d0782a', '#ff8a2a', 6) },
+  juno: { w: 160, h: 80, draw: (c) => titanFrame(c, ['#d8d4e8', '#8a84a8', '#4a4466', '#1e1a30'], '#b48aff', '#c89aff', 4) },
+  agamemnon: { w: 160, h: 80, draw: (c) => titanFrame(c, ['#4a4440', '#24201e', '#120e0c', '#050404'], '#e0bb5c', '#ff3a2a', 7) },
   // League Pathfinder: tiny dart with swept sensor vanes and one bright drive.
   scout: {
     w: 72,

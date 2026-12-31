@@ -1,4 +1,4 @@
-import type { FactionId, HeroId, TechId, UnitId, UpgradeId } from '@jihad/content';
+import type { FactionId, HeroId, TechId, TitanId, UnitId, UpgradeId } from '@jihad/content';
 
 export type Units = Partial<Record<UnitId, number>>;
 
@@ -31,7 +31,8 @@ export interface BuildOrder {
 }
 
 export interface GameState {
-  version: 8;
+  version: 9;
+  titansSlain: TitanId[]; // destroyed this campaign
   intel: Record<string, { owner: FactionId; turn: number }>; // last seen owner of each explored world (fog of war)
   difficulty: number; // index into DIFFICULTIES
   techs: TechId[]; // researched by the League
@@ -84,6 +85,7 @@ export interface TurnReport {
   laneBattles: [string, string][]; // fleets met head-on between these two systems
   captures: string[]; // system ids
   battleLogs: BattleLog[];
+  titans: { spawned: TitanId[]; slain: TitanId[] };
   merged: { from: string; into: string }[]; // idle fleets joined in the same system
   chapterComplete: number | null; // index of the chapter finished this turn
 }

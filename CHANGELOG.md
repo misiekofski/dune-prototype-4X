@@ -2,6 +2,20 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.8.0 (2026-12-31)
+
+### New
+- The Titans join the war: three cymek bosses with their own warframes, each one a story card when it arrives.
+  - Barbarossa, the Hammer of Omnius (chapter 3): bombards worlds, −3 defense each turn before battle.
+  - Juno, the Strategist (chapter 4): her fleet moves 2 lanes a turn.
+  - Agamemnon, General of the Titans (chapter 5): machine ships fighting beside him deal +25% damage.
+- Titan fleets glow red on the map and show their name. Hover one to see its ability.
+- Destroying a Titan gives +20 production, +8 Zeal and +3 Legacy at the end of the war.
+- New codex entries for each Titan, and two achievements: Titan Slayer and Titanomachy.
+
+### Note
+- Saves from 0.7.0 cannot be loaded. Start a new campaign.
+
 ## 0.7.0 (2026-12-31)
 
 ### New

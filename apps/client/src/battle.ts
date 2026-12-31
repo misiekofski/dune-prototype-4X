@@ -75,6 +75,9 @@ const SHOTS: Record<UnitId, ShotStyle> = {
   robotShip: { color: 0xff5a4a, width: 2, kind: 'laser' },
   warship: { color: 0xff3a2a, width: 5, kind: 'beam' },
   garrison: { color: 0xffc04a, width: 1, kind: 'flak' },
+  barbarossa: { color: 0xff8a2a, width: 6, kind: 'beam' },
+  juno: { color: 0xc89aff, width: 3, kind: 'laser' },
+  agamemnon: { color: 0xff3a2a, width: 7, kind: 'beam' },
 };
 
 /** Icons per unit type, about proportional to the side's mix; a garrison shows as at most 2 gun turrets. */
@@ -131,10 +134,12 @@ export function playBattle(scene: Phaser.Scene, log: BattleLog, cx: number, cy: 
           const row = slot % 5;
           const x = dir * (40 + col * 46 + (row % 2) * 12);
           const y = -46 + row * 21;
+          const titan = UNITS[unit].tags.includes('titan');
           const big = unit === 'ballista' || unit === 'warship' || unit === 'monitor';
           const key = unit === 'garrison' ? 'ring' : `ship-${unit}`;
           const img = scene.add.image(x, y, key).setFlipX(dir > 0);
           if (unit === 'garrison') img.setDisplaySize(16, 16).setTint(0xffd27a); // planetary gun turret
+          else if (titan) img.setDisplaySize(64, 32);
           else img.setDisplaySize(big ? 42 : 30, big ? 21 : 15);
           box.add(img);
           icons.push({ img, unit, faction: side.faction, x, y, alive: true });

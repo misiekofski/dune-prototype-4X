@@ -1,4 +1,4 @@
-import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
+import { FACTION_NAMES, SHIELD_MOD, SHIELD_MOD_LAYERED, TITAN_COMMAND, UNITS, zealBand, type FactionId, type UnitId } from '@jihad/content';
 import { getSystem } from './graph';
 import { nextRandom } from './rng';
 import type { BattleLog, Fleet, GameState, Units } from './types';
@@ -42,7 +42,7 @@ export function resolveCombat(s: GameState, systemId: string, events: string[], 
   if (siege && sys.defense > 0) {
     const hit = Math.min(siege, sys.defense);
     sys.defense -= hit;
-    events.push(`Siege Monitors bombard ${sys.name}: −${hit} defense.`);
+    events.push(`${sys.name} is bombarded: −${hit} defense.`);
   }
   if (sys.defense > 0) add(sys.owner, { garrison: sys.defense });
   for (const f of here) add(f.owner, f.units);
@@ -90,7 +90,12 @@ function fight(
     // Simultaneous fire: compute all hits before applying any.
     const hits = alive.map((f) => ({
       to: alive.find((o) => o !== f)!,
-      dmg: attackOf(sides.get(f)!) * s.attackBonus[f] * (f === 'league' ? zealBand(s.zeal).attack : 1) * (0.8 + 0.4 * nextRandom(s)),
+      dmg:
+        attackOf(sides.get(f)!) *
+        s.attackBonus[f] *
+        (f === 'league' ? zealBand(s.zeal).attack : 1) *
+        ((sides.get(f)!.agamemnon ?? 0) > 0 ? 1 + TITAN_COMMAND : 1) * // Agamemnon commands
+        (0.8 + 0.4 * nextRandom(s)),
       robotic: isRobotic(sides.get(f)!),
     }));
     const shieldMod = s.techs.includes('shields2') ? SHIELD_MOD_LAYERED : SHIELD_MOD;

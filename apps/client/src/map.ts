@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, UNITS, type FactionId, type UnitId } from '@jihad/content';
+import { CHAPTERS, FACTION_NAMES, LEAGUE_CHEERS, OMNIUS_TAUNTS, TITANS, TITAN_REWARD, UNITS, type FactionId, type TitanId, type UnitId } from '@jihad/content';
 import { entries, findPath, fleetSpeed, knownOwner, turnsLeft, unitCount, type BattleLog, type Fleet, type StarSystem, type TurnReport } from '@jihad/sim';
 import { battleMode, logSize, playBattle, type Playback } from './battle';
 import { placeAction } from './actioncard';
@@ -7,7 +7,7 @@ import { PLANET_LOOKS, effectCanvases, planetCanvas, planetMap, shipCanvas, type
 import { planetShader, registerPlanetShader, setRim, webgl } from './fx';
 import { sfx } from './sfx';
 import { cachedOdds, threats } from './advisor';
-import { newCampaign, showChapter, showDecision } from './intro';
+import { newCampaign, showChapter, showDecision, showTitans } from './intro';
 import { PLAYER, busy, command, hero, select, setBusy, sight, store } from './store';
 import { hideTip, showOverlay, showTip, toast } from './ui';
 import { awardLegacy } from './meta';
@@ -47,6 +47,7 @@ const radiusOf = (s: StarSystem) => {
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 const pctColor = (p: number) => (p >= 0.7 ? '#8fe39a' : p >= 0.4 ? '#ffd27a' : '#ff8a80');
 const defaultFacing = (o: FactionId) => (o === 'league' ? 0 : Math.PI);
+const titanOf = (f: Fleet): TitanId | undefined => TITANS.find((t) => (f.units[t.id] ?? 0) > 0)?.id;
 
 interface FleetView {
   box: Phaser.GameObjects.Container;
@@ -202,7 +203,7 @@ export class MapScene extends Phaser.Scene {
       add(`map-${look}`, planetMap(look));
     }
     if (webgl(this)) registerPlanetShader(this);
-    for (const id of ['scout', 'frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
+    for (const id of ['scout', 'frigate', 'ballista', 'monitor', 'ram', 'robotShip', 'warship', 'barbarossa', 'juno', 'agamemnon'] as ShipId[]) add(`ship-${id}`, shipCanvas(id));
   }
 
   private drawBackground() {
@@ -367,6 +368,12 @@ export class MapScene extends Phaser.Scene {
     const list = types.flatMap(([id, n]) => Array<ShipId>(Math.min(n, 2)).fill(id as ShipId)).slice(0, 5);
     const big = list[0];
     const slots = [[4, 0], [-14, -12], [-14, 12], [-28, -22], [-28, 22]];
+    if (titanOf(f)) {
+      // A Titan: menacing red aura behind the whole fleet.
+      const aura = this.add.image(0, 0, 'glow').setDisplaySize(130, 100).setTint(0xff2a1a).setBlendMode(ADD).setAlpha(0.5);
+      this.tweens.add({ targets: aura, alpha: { from: 0.3, to: 0.7 }, scale: aura.scale * 1.12, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      v.ships.add(aura);
+    }
     if (f.owner === 'league') {
       const shield = this.add.image(-8, 0, 'shield').setDisplaySize(76, 62).setTint(0x8fd0ff).setBlendMode(ADD).setAlpha(0.3);
       this.tweens.add({ targets: shield, alpha: { from: 0.15, to: 0.4 }, duration: 1500, yoyo: true, repeat: -1 });
@@ -376,7 +383,7 @@ export class MapScene extends Phaser.Scene {
       .map((id, i) => ({ id, x: slots[i][0], y: slots[i][1] }))
       .reverse() // draw escorts first so the lead ship is on top
       .forEach(({ id, x, y }) => {
-        const w = id === big ? 46 : 30;
+        const w = UNITS[id].tags.includes('titan') ? 66 : id === big ? 46 : 30;
         const engine = this.add.image(x - w / 2, y, 'glow').setDisplaySize(w * 0.6, w * 0.6).setBlendMode(ADD).setTint(f.owner === 'league' ? 0x5fc8ff : 0xff6a3a);
         this.tweens.add({ targets: engine, alpha: { from: 0.4, to: 1 }, duration: 90 + Math.random() * 80, yoyo: true, repeat: -1 });
         v.ships.add([engine, this.add.image(x, y, `ship-${id}`).setDisplaySize(w, w / 2).setName('hull')]);
@@ -434,7 +441,8 @@ export class MapScene extends Phaser.Scene {
         this.buildShips(v, f);
         v.sig = sig;
       }
-      v.label.setText(`${unitCount(f.units)}`);
+      const titan = titanOf(f);
+      v.label.setText(titan ? `☠ ${UNITS[titan].name} · ${unitCount(f.units)}` : `${unitCount(f.units)}`);
       v.ring.setVisible(f.id === selectedFleet);
       const p = this.slotOf(f);
       if (!v.flying && !this.tweens.isTweening(v.box) && Phaser.Math.Distance.Between(v.box.x, v.box.y, p.x, p.y) > 1) {
@@ -652,10 +660,16 @@ export class MapScene extends Phaser.Scene {
       return;
     }
     // Chapter card first (if any), then the turn's dilemma (if any).
+    const spawned = report.titans?.spawned ?? [];
+    const thenTitans = () => (spawned.length ? showTitans(spawned, () => showDecision()) : showDecision());
     if (report.chapterComplete != null) {
       sfx.capture();
-      showChapter(game.chapter, report.chapterComplete, () => showDecision());
-    } else showDecision();
+      showChapter(game.chapter, report.chapterComplete, thenTitans);
+    } else thenTitans();
+    for (const t of report.titans?.slain ?? []) {
+      sfx.capture();
+      toast(`☠ <b>Titan ${UNITS[t].name} has fallen!</b> +${TITAN_REWARD.production} ◆ · +${TITAN_REWARD.zeal} Zeal · +${TITAN_REWARD.legacy} ✦ Legacy at the end of the war`, 'good', 7000);
+    }
     sfx.turn();
     for (const t of threats(game).filter((x) => x.important)) {
       if (this.knownThreats.has(t.fleetId)) continue;
@@ -1041,7 +1055,8 @@ export class MapScene extends Phaser.Scene {
       .filter(([, n]) => n > 0)
       .map(([id, n]: [UnitId, number]) => `${n}× ${UNITS[id].name}`)
       .join('<br>');
-    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${turnsLeft(store.game, f)} turn(s)` : '<b>Click to give orders</b>') : 'Enemy fleet';
+    const t = TITANS.find((x) => x.id === titanOf(f));
+    const hint = f.owner === PLAYER ? (f.path.length ? `En route, ${turnsLeft(store.game, f)} turn(s)` : '<b>Click to give orders</b>') : t ? `<b>☠ Titan ${UNITS[t.id].name}</b>, ${t.title}<br>${t.ability}` : 'Enemy fleet';
     this.tip(`<b style="color:${OWNER_CSS[f.owner]}">${FACTION_NAMES[f.owner]}</b><br>${units}<br><i>${hint}</i>`, p);
   }
 

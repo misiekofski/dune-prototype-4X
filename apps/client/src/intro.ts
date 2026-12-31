@@ -1,4 +1,5 @@
-import { CHAPTERS, DIFFICULTIES, EVENTS, HEROES, NAMED_WORLDS, PROLOGUE, UNITS, type Effects, type HeroId, type UnitId } from '@jihad/content';
+import { CHAPTERS, DIFFICULTIES, EVENTS, HEROES, NAMED_WORLDS, PROLOGUE, TITANS, UNITS, type Effects, type HeroId, type TitanId, type UnitId } from '@jihad/content';
+import { shipUrl } from './art';
 import { objectiveLine } from './advisor';
 import { hasPerk, legacyPoints, maxDifficulty, showLegacy } from './meta';
 import { sfx } from './sfx';
@@ -15,6 +16,30 @@ export function newCampaign(canCancel: boolean) {
     const h = hero();
     showChapter(0, null, () => toast(`<b>${h.name}</b> takes command at ${worldName(h.home)}.`, 'good', 5000));
   }, canCancel);
+}
+
+/** A Titan enters the war: portrait, story and what makes it dangerous. */
+export function showTitans(ids: TitanId[], onClose?: () => void) {
+  const [id, ...rest] = ids;
+  const t = TITANS.find((x) => x.id === id);
+  if (!t) return onClose?.();
+  sfx.lost();
+  el.innerHTML = `<div class="intro-card story titan-card">
+    <div class="chapter">A Titan enters the war</div>
+    <img class="titan-art" src="${shipUrl(t.id)}" alt="">
+    <h2>${UNITS[t.id].name}, ${t.title}</h2>
+    <p>${t.story}</p>
+    <p class="titan-ability">☠ ${t.ability}<br><span class="dim">⚔${UNITS[t.id].attack} ⛨${UNITS[t.id].hull} · Destroy it for a reward and Legacy.</span></p>
+    <div class="row"><button data-i="go" class="primary" autofocus>Face the Titan</button></div>
+  </div>`;
+  el.hidden = false;
+  el.querySelector<HTMLElement>('[autofocus]')?.focus();
+  el.onclick = (e) => {
+    if (!(e.target as HTMLElement).closest('[data-i=go]')) return;
+    sfx.click();
+    close();
+    showTitans(rest, onClose);
+  };
 }
 
 /** Chapter card: optional "chapter complete" header, then the next chapter's story and objectives. */

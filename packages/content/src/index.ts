@@ -1,7 +1,8 @@
 // All setting-specific names live here, so a rename to an original setting is a data change only.
 
 export type FactionId = 'league' | 'machines' | 'unallied';
-export type UnitId = 'scout' | 'frigate' | 'ballista' | 'monitor' | 'ram' | 'robotShip' | 'warship' | 'garrison';
+export type TitanId = 'barbarossa' | 'juno' | 'agamemnon';
+export type UnitId = TitanId | 'scout' | 'frigate' | 'ballista' | 'monitor' | 'ram' | 'robotShip' | 'warship' | 'garrison';
 
 export const FACTION_NAMES: Record<FactionId, string> = {
   league: 'League of Nobles',
@@ -29,7 +30,50 @@ export const UNITS: Record<UnitId, UnitDef> = {
   robotShip: { name: 'Robot Interceptor', faction: 'machines', attack: 3, hull: 3, cost: 3, tags: ['robotic'] },
   warship: { name: 'Machine Warship', faction: 'machines', attack: 7, hull: 10, cost: 10, tags: ['robotic'] },
   garrison: { name: 'Garrison', faction: null, attack: 1, hull: 5, cost: 0, tags: [] },
+  // Titans: unique cymek bosses, never built. See TITANS.
+  barbarossa: { name: 'Barbarossa', faction: null, attack: 8, hull: 36, cost: 30, tags: ['robotic', 'titan'], siege: 3 },
+  juno: { name: 'Juno', faction: null, attack: 7, hull: 30, cost: 30, tags: ['robotic', 'titan'] },
+  agamemnon: { name: 'Agamemnon', faction: null, attack: 12, hull: 44, cost: 30, tags: ['robotic', 'titan'] },
 };
+
+export interface TitanDef {
+  id: TitanId;
+  title: string;
+  ability: string; // one line, shown on the card and in tooltips
+  story: string;
+  chapter: number; // enters the war when this chapter begins
+  escort: Partial<Record<UnitId, number>>;
+}
+
+// Written for this game; inspired by the Legends of Dune setting, not quoted from it.
+export const TITANS: TitanDef[] = [
+  {
+    id: 'barbarossa',
+    title: 'the Hammer of Omnius',
+    ability: 'Bombards worlds: −3 defense each turn before battle.',
+    story: 'A human mind in a walking fortress. Barbarossa does not besiege worlds, he breaks them, and he enjoys the sound.',
+    chapter: 2,
+    escort: { robotShip: 4 },
+  },
+  {
+    id: 'juno',
+    title: 'the Strategist',
+    ability: 'Swift: her fleet moves 2 lanes a turn.',
+    story: 'Juno plans wars the way others play games, many moves ahead. Where you expect her, she has already been.',
+    chapter: 3,
+    escort: { robotShip: 5 },
+  },
+  {
+    id: 'agamemnon',
+    title: 'General of the Titans',
+    ability: 'Commander: every machine ship in his battles deals +25% damage.',
+    story: 'The first of the Titans, who handed humanity to the machines and now serves them. Agamemnon has never lost a war. He means to keep it that way.',
+    chapter: 4,
+    escort: { warship: 2, robotShip: 4 },
+  },
+];
+export const TITAN_COMMAND = 0.25; // Agamemnon's damage bonus for his side
+export const TITAN_REWARD = { production: 20, zeal: 8, legacy: 3 }; // per Titan destroyed
 
 export interface NamedWorld {
   id: string;
@@ -93,6 +137,9 @@ export const UNIT_BLURBS: Record<UnitId, string> = {
   robotShip: 'Swarming drone. Weak alone, deadly in numbers.',
   warship: 'Omnius line ship. Cold, precise, relentless.',
   garrison: 'Planetary defense.',
+  barbarossa: 'Titan. A walking fortress that pounds worlds before it attacks.',
+  juno: 'Titan. Fast and cunning: her fleet moves 2 lanes a turn.',
+  agamemnon: 'Titan. The general: machine ships fighting beside him hit 25% harder.',
 };
 
 export const OMNIUS_TAUNTS = [
@@ -573,6 +620,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'shield_wall', icon: '◈', title: 'Shield Wall', desc: 'Have 3 worlds with a level 2 Shield Fortress.' },
   { id: 'forges', icon: '⚙', title: 'Forges of the League', desc: 'Reach 60 total League industry.' },
   { id: 'know_enemy', icon: '⚛', title: 'Know Thy Enemy', desc: 'Study a captured robot instead of destroying it.' },
+  { id: 'titan_slayer', icon: '☠', title: 'Titan Slayer', desc: 'Destroy a Titan.' },
+  { id: 'titanomachy', icon: '♆', title: 'Titanomachy', desc: 'Destroy all three Titans in one campaign.' },
 ];
 
 // ---- Lore codex (kept across campaigns) ----
@@ -583,7 +632,8 @@ export type CodexUnlock =
   | { kind: 'event'; id: string }
   | { kind: 'capture'; system: string }
   | { kind: 'chapter'; index: number } // chapter completed
-  | { kind: 'victory' };
+  | { kind: 'victory' }
+  | { kind: 'titan'; id: TitanId }; // Titan destroyed
 
 export interface CodexEntry {
   id: string;
@@ -613,6 +663,9 @@ export const CODEX: CodexEntry[] = [
   { id: 'arrakis', category: 'Worlds', title: 'Arrakis', unlock: { kind: 'capture', system: 'arrakis' }, text: 'A desert world at the edge of everything, home to giant sandworms and a strange spice that sharpens the mind. Few in the League have heard of it. That will change.' },
   { id: 'richese', category: 'Worlds', title: 'Richese', unlock: { kind: 'capture', system: 'richese' }, text: 'A gateway world on the machine frontier. Its capture opened the road to the heart of the Synchronized Worlds.' },
   { id: 'bela', category: 'Worlds', title: 'Bela Tegeuse', unlock: { kind: 'capture', system: 'bela' }, text: 'A dim world of machine foundries, where warships rolled off the lines without rest. Silencing it saved countless lives.' },
+  { id: 'titan_barbarossa', category: 'Machines', title: 'Barbarossa', unlock: { kind: 'titan', id: 'barbarossa' }, text: 'Once a human general, now a brain in a canister inside a siege walker. Barbarossa chose the machine body freely, a thousand years ago, and has never once regretted the trade.' },
+  { id: 'titan_juno', category: 'Machines', title: 'Juno', unlock: { kind: 'titan', id: 'juno' }, text: "The Titans' strategist and Agamemnon's companion. Juno believed humans were too slow to rule themselves, so she helped hand them to a mind faster than any of them." },
+  { id: 'titan_agamemnon', category: 'Machines', title: 'Agamemnon', unlock: { kind: 'titan', id: 'agamemnon' }, text: "Leader of the twenty Titans who seized the Old Empire, then lost it to the very computer they had set to run it. He serves Omnius now and tells himself he is waiting for his moment." },
   { id: 'update_ships', category: 'Machines', title: 'Synchronized Worlds', unlock: { kind: 'chapter', index: 2 }, text: "Every machine world thinks with the same mind, but not at the same moment. Update ships carry Omnius's thoughts between worlds, and a world left without updates grows out of date." },
   { id: 'commandment', category: 'Lore', title: 'The Commandment', unlock: { kind: 'victory' }, text: '"Thou shalt not make a machine in the likeness of a human mind." Born in the ashes of this war, the rule will outlive every world in it.' },
 ];

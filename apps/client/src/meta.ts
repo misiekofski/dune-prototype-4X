@@ -1,5 +1,5 @@
 // Achievements, lore codex and Legacy: progress kept across campaigns in this browser.
-import { ACHIEVEMENTS, CODEX, DIFFICULTIES, LEGACY_WIN_BONUS, PERKS, type CodexEntry, type CodexUnlock, type PerkId } from '@jihad/content';
+import { ACHIEVEMENTS, CODEX, DIFFICULTIES, LEGACY_WIN_BONUS, PERKS, TITANS, TITAN_REWARD, type CodexEntry, type CodexUnlock, type PerkId } from '@jihad/content';
 import type { GameState } from '@jihad/sim';
 import { sfx } from './sfx';
 import { toast } from './ui';
@@ -41,7 +41,8 @@ export const maxDifficulty = () => meta.maxDifficulty;
 export function awardLegacy(g: GameState): { earned: number; unlocked: string | null } {
   if (!g.winner || meta.awarded.includes(g.seed)) return { earned: 0, unlocked: null };
   const won = g.winner === 'league';
-  const earned = Math.round((g.chapter + (won ? LEGACY_WIN_BONUS : 0)) * DIFFICULTIES[g.difficulty].legacy);
+  const titans = (g.titansSlain ?? []).length * TITAN_REWARD.legacy;
+  const earned = Math.round((g.chapter + (won ? LEGACY_WIN_BONUS : 0) + titans) * DIFFICULTIES[g.difficulty].legacy);
   meta.legacy += earned;
   meta.awarded = [...meta.awarded.slice(-49), g.seed];
   let unlocked: string | null = null;
@@ -80,6 +81,8 @@ const CHECKS: Record<string, (g: GameState) => boolean> = {
   shield_wall: (g) => league(g).filter((s) => s.upgrades.fortress >= 2).length >= 3,
   forges: (g) => league(g).reduce((a, s) => a + s.industry, 0) >= 60,
   know_enemy: (g) => g.choices.robot === 0,
+  titan_slayer: (g) => (g.titansSlain ?? []).length > 0,
+  titanomachy: (g) => TITANS.every((t) => (g.titansSlain ?? []).includes(t.id)),
 };
 
 function unlocked(g: GameState, u: CodexUnlock): boolean {
@@ -96,6 +99,8 @@ function unlocked(g: GameState, u: CodexUnlock): boolean {
       return g.chapter > u.index;
     case 'victory':
       return won(g);
+    case 'titan':
+      return (g.titansSlain ?? []).includes(u.id);
   }
 }
 
@@ -141,6 +146,8 @@ function hint(u: CodexUnlock): string {
       return `Complete chapter ${u.index + 1}.`;
     case 'victory':
       return 'Win the war.';
+    case 'titan':
+      return 'Destroy a certain Titan.';
     default:
       return '';
   }

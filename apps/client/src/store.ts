@@ -42,7 +42,8 @@ function fogReport(report: TurnReport, before: GameState, after: GameState): Tur
   const own = new Set(before.fleets.filter((f) => f.owner === PLAYER).map((f) => f.id));
   return {
     ...report,
-    events: report.events.filter((e) => !hidden.some((n) => e.includes(n)) || shown.some((n) => e.includes(n))),
+    // Titans are news across the stars: their arrival and fall are always reported.
+    events: report.events.filter((e) => e.startsWith('Titan ') || !hidden.some((n) => e.includes(n)) || shown.some((n) => e.includes(n))),
     moves: report.moves.filter((m) => own.has(m.fleetId) || known.has(m.from) || known.has(m.to)),
     battles: report.battles.filter((id) => known.has(id)),
     laneBattles: report.laneBattles.filter(([a, b]) => known.has(a) || known.has(b)),
@@ -136,7 +137,7 @@ function fresh(hero?: HeroId, difficulty = 0): Store {
 function load(): Store | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    if (data?.game?.version !== 8) return null; // older saves are dropped
+    if (data?.game?.version !== 9) return null; // older saves are dropped
     return { game: data.game, report: data.report ?? null, selectedSystem: null, selectedFleet: null, message: null, focusSystem: null };
   } catch {
     return null;

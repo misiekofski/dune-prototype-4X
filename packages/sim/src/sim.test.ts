@@ -452,3 +452,54 @@ describe('battle logs', () => {
     expect(log.sides.find((x) => x.faction === 'league')!.start).toEqual({ frigate: 4, ballista: 1 });
   });
 });
+
+describe('titans', () => {
+  const titanAt = (s: GameState, id: 'barbarossa' | 'juno' | 'agamemnon') => s.fleets.find((x) => (x.units[id] ?? 0) > 0);
+
+  it('Barbarossa enters the war when chapter 3 begins, at a machine world', () => {
+    const s = newGame(7);
+    s.chapter = 1; // Forge the Armada: build 3, capture Arrakis
+    s.progress.built = 3;
+    getSystem(s, 'arrakis').owner = 'league';
+    const { state, report } = resolveTurn(s);
+    expect(state.chapter).toBe(2);
+    expect(report.titans.spawned).toEqual(['barbarossa']);
+    const f = titanAt(state, 'barbarossa')!;
+    expect(f.owner).toBe('machines');
+    expect(getSystem(state, f.systemId).owner).toBe('machines');
+  });
+
+  it('Juno moves 2 lanes a turn', () => {
+    const s = newGame(7);
+    const f = { id: 'j', owner: 'machines' as const, systemId: 'corrin', units: { juno: 1 }, path: [] };
+    expect(fleetSpeed(s, f)).toBe(2);
+  });
+
+  it('Agamemnon makes his side hit harder', () => {
+    const fightOnce = (withGeneral: boolean) => {
+      const s = newGame(7);
+      const target = neighbors(s, 'salusa')[0];
+      Object.assign(getSystem(s, target), { owner: 'unallied', defense: 0 });
+      s.fleets.push({ id: 'm', owner: 'machines', systemId: target, units: withGeneral ? { robotShip: 6, agamemnon: 1 } : { robotShip: 6 }, path: [] });
+      s.fleets.push({ id: 'l', owner: 'league', systemId: target, units: { ballista: 6 }, path: [] });
+      const log = resolveTurn(s).report.battleLogs.find((l) => l.at === target)!;
+      return (log.rounds[0].league?.ballista ?? 0);
+    };
+    // Same seed, same dice: the round-one damage is 25% higher (the titan's own attack adds more on top).
+    expect(fightOnce(true)).toBeGreaterThan(fightOnce(false));
+  });
+
+  it('a destroyed Titan rewards the League once', () => {
+    const s = newGame(7);
+    const target = neighbors(s, 'salusa')[0];
+    Object.assign(getSystem(s, target), { owner: 'unallied', defense: 0 });
+    s.fleets.push({ id: 'm', owner: 'machines', systemId: target, units: { juno: 1 }, path: [] });
+    s.fleets.push({ id: 'l', owner: 'league', systemId: target, units: { ballista: 12 }, path: [] });
+    const before = s.production.league;
+    const { state, report } = resolveTurn(s);
+    expect(report.titans.slain).toEqual(['juno']);
+    expect(state.titansSlain).toEqual(['juno']);
+    expect(state.production.league - before).toBeGreaterThanOrEqual(20);
+    expect(resolveTurn(state).report.titans.slain).toEqual([]);
+  });
+});

@@ -483,3 +483,9 @@ button.icon.off { opacity: 0.4; }
 .bt-side .unit { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .bt-side img { width: 26px; height: 13px; object-fit: contain; }
 .bt-side b.lost { color: #ff8a80; }
+
+/* Titan card */
+.titan-card { border-color: #8a2a1a; }
+.titan-card .chapter { color: #ff8a6a; }
+.titan-art { display: block; width: 260px; max-width: 70%; margin: 6px auto 4px; filter: drop-shadow(0 0 18px rgba(255, 60, 30, 0.55)); }
+.titan-ability { font-size: 17px !important; color: #ffc9b0 !important; }

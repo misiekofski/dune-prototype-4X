@@ -1,9 +1,10 @@
+import { TITANS, TITAN_REWARD, type TitanId } from '@jihad/content';
 import { CHAPTERS, DEEP_MINING_INCOME, SHIP_UPKEEP, DIFFICULTIES, FACTION_NAMES, LASGUN_ATTACK, SERMON_ZEAL, TECHS, FACTORY_INDUSTRY, FORTRESS_DEFENSE, HEROES, UNITS, UPGRADES, ZEAL_ON_CAPTURE, ZEAL_ON_LOSS, ZEAL_START, zealBand, type FactionId, type Objective, type UnitId } from '@jihad/content';
 import { hasTech } from './commands';
 import { entries, resolveCombat, resolveLaneBattle, unitCount } from './combat';
 import { clampZeal, maybeQueueEvent } from './events';
 import { isScoutFleet, updateIntel } from './fog';
-import { getSystem } from './graph';
+import { findPath, getSystem } from './graph';
 import type { Fleet, GameState, StarSystem, TurnReport } from './types';
 
 let builtThisTurn = 0; // set by the build step, read by advanceCampaign in the same synchronous resolveTurn
@@ -11,7 +12,8 @@ let builtThisTurn = 0; // set by the build step, read by advanceCampaign in the 
 const PLAYER: FactionId = 'league';
 
 /** Lanes a fleet crosses per turn. */
-export const fleetSpeed = (s: GameState, f: Fleet) => (f.owner === PLAYER && (hasTech(s, 'foldspace') || isScoutFleet(f)) ? 2 : 1);
+export const fleetSpeed = (s: GameState, f: Fleet) =>
+  (f.owner === PLAYER && (hasTech(s, 'foldspace') || isScoutFleet(f))) || (f.units.juno ?? 0) > 0 ? 2 : 1; // Juno is swift
 /** Turns until a fleet reaches the end of its path. */
 export const turnsLeft = (s: GameState, f: Fleet) => Math.ceil(f.path.length / fleetSpeed(s, f));
 
@@ -33,7 +35,7 @@ export function incomeOf(s: GameState, zeal = s.zeal): Record<FactionId, number>
 /** Pure: movement, combat, capture, production, builds, merges, victory, campaign. */
 export function resolveTurn(prev: GameState): { state: GameState; report: TurnReport } {
   const s = structuredClone(prev);
-  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], laneBattles: [], captures: [], battleLogs: [], merged: [], chapterComplete: null };
+  const report: TurnReport = { turn: prev.turn, events: [], moves: [], battles: [], laneBattles: [], captures: [], battleLogs: [], titans: { spawned: [], slain: [] }, merged: [], chapterComplete: null };
   const { events } = report;
   if (s.winner) return { state: s, report: { ...report, events: ['The war is over.'] } };
 
@@ -119,6 +121,8 @@ export function resolveTurn(prev: GameState): { state: GameState; report: TurnRe
   else advanceCampaign(s, report);
   maybeQueueEvent(s);
 
+  titansFallen(prev, s, report);
+
   s.turn++;
   updateIntel(s);
   return { state: s, report };
@@ -188,6 +192,39 @@ function advanceCampaign(s: GameState, report: TurnReport): void {
     const scale = 1 + 0.25 * s.difficulty; // harder levels muster bigger fleets
     for (const [unit, n] of entries(muster.units)) for (let i = 0; i < Math.round(n * scale); i++) addUnits(s, 'machines', muster.system, unit);
     report.events.push(`Omnius musters a fleet at ${getSystem(s, muster.system).name}.`);
+  }
+  for (const t of TITANS.filter((x) => x.chapter === s.chapter)) {
+    const lair = titanLair(s);
+    if (!lair) continue;
+    addUnits(s, 'machines', lair, t.id);
+    const scale = 1 + 0.25 * s.difficulty;
+    for (const [unit, n] of entries(t.escort)) for (let i = 0; i < Math.round(n * scale); i++) addUnits(s, 'machines', lair, unit);
+    report.titans.spawned.push(t.id);
+    report.events.push(`Titan ${UNITS[t.id].name}, ${t.title}, enters the war at ${getSystem(s, lair).name}.`);
+  }
+}
+
+/** Where a Titan enters: the machine shipyard closest to the League capital (any machine world if none). */
+function titanLair(s: GameState): string | null {
+  const machine = s.systems.filter((x) => x.owner === 'machines');
+  const pool = machine.some((x) => x.shipyard) ? machine.filter((x) => x.shipyard) : machine;
+  const dist = (id: string) => findPath(s, s.capitals.league, id)?.length ?? 99;
+  return pool.sort((a, b) => dist(a.id) - dist(b.id) || a.id.localeCompare(b.id))[0]?.id ?? null;
+}
+
+const titansIn = (s: GameState) =>
+  new Set(s.fleets.flatMap((f) => entries(f.units).filter(([id, n]) => n > 0 && UNITS[id].tags.includes('titan')).map(([id]) => id as TitanId)));
+
+/** A Titan present before the turn (or raised during it) and gone after it has fallen: the League is rewarded. */
+function titansFallen(prev: GameState, s: GameState, report: TurnReport): void {
+  const now = titansIn(s);
+  for (const t of new Set([...titansIn(prev), ...report.titans.spawned])) {
+    if (now.has(t)) continue;
+    s.titansSlain.push(t);
+    report.titans.slain.push(t);
+    s.production.league += TITAN_REWARD.production;
+    s.zeal = clampZeal(s.zeal + TITAN_REWARD.zeal);
+    report.events.push(`Titan ${UNITS[t].name} has fallen! +${TITAN_REWARD.production} production, +${TITAN_REWARD.zeal} Zeal.`);
   }
 }
 
