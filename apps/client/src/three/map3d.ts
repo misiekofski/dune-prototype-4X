@@ -535,16 +535,31 @@ class Map3D implements MapView {
       this.routeSig = sig;
       this.disposeChildren(this.routes);
       const pos = new Map(game.systems.map((s) => [s.id, s]));
+      const explored = (id: string) => !!game.intel[id];
       for (const [from, path, color] of list) {
-        const pts = [from, ...path].map((id) => new THREE.Vector3(wx(pos.get(id)!), 3, wz(pos.get(id)!)));
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), routeMaterial(color));
-        line.computeLineDistances();
-        const end = pts.at(-1)!;
+        const ids = [from, ...path];
+        const at = (id: string) => new THREE.Vector3(wx(pos.get(id)!), 3, wz(pos.get(id)!));
+        // Fog of war: draw only the segments between explored worlds, as separate runs.
+        const runs: THREE.Vector3[][] = [];
+        let open = false; // is the previous segment drawn, so this one continues its run?
+        for (let i = 1; i < ids.length; i++) {
+          const seen = explored(ids[i - 1]) && explored(ids[i]);
+          if (seen && open) runs.at(-1)!.push(at(ids[i]));
+          else if (seen) runs.push([at(ids[i - 1]), at(ids[i])]);
+          open = seen;
+        }
+        for (const run of runs) {
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(run), routeMaterial(color));
+          line.computeLineDistances();
+          this.routes.add(line);
+        }
+        if (!explored(path.at(-1)!)) continue;
+        const end = at(path.at(-1)!);
         const ringR = this.systems.get(path.at(-1)!)!.r + 7;
         const ring = new THREE.Mesh(new THREE.RingGeometry(ringR, ringR + 1.2, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false }));
         ring.rotation.x = -Math.PI / 2;
         ring.position.copy(end);
-        this.routes.add(line, ring);
+        this.routes.add(ring);
       }
     }
     for (const o of this.routes.children) if (o instanceof THREE.Line) (o.material as THREE.ShaderMaterial).uniforms.time.value = time;

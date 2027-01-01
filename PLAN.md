@@ -2,7 +2,7 @@
 
 A turn-based 4X strategy game set in the Butlerian Jihad. It is a private, non-commercial fan prototype.
 
-Current version: **0.14.0** (see `CHANGELOG.md`, also shown in-game from the version button).
+Current version: **0.14.1** (see `CHANGELOG.md`, also shown in-game from the version button).
 
 ## 0. Decisions
 
@@ -115,14 +115,15 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 | 0.12.0 | 2026-12-31 | 3D is the only map; Phaser removed (bundle 1.6 MB → 750 kB) |
 | 0.13.0 | 2026-12-31 | Battle spectacle: GPU particles, explosions with debris and lights, hex shields, new battle HUD |
 | 0.14.0 | 2027-01-01 | Detailed textured 3D ship models: lathed hulls, turrets, engines with exhaust, procedural hull plating |
+| 0.14.1 | 2027-01-01 | Fleet routes no longer show through unexplored space |
 
 ## 5. Next
 
 ### 5.1 Fix first
-1. **Late-game stalemate.** In one test game the League economy collapsed (8 worlds, production near 0 after upkeep) while Omnius hoarded 498 ships at Corrin, and nobody could win. Options: cap the machines' last-stand hoarding, let Omnius attack when it is overwhelmingly strong, scale upkeep down when the League is losing, add a turn limit with a defeat.
-2. **Re-measure the difficulty ladder.** Fog of war and the Titans both make the game harder; the last full measurement (Recruit 17/20 … Jihad 0/20) predates them. Norma looked too strong on Veteran.
-3. **Full QA run** of several games through the real UI after the fixes, one game at a time (the last run was stopped for low memory).
-4. **Routes through unexplored space** are still drawn under the haze; hide those segments.
+1. **Re-measure the difficulty ladder.** The last measurement (0.8.2: the test bot won 13, 5, 2 and 1 games in 20 on Veteran, Commander, Primero and Jihad) predates battle tactics and counters (0.10.0), which changed combat. `campaign.test.ts` only checks that Recruit usually wins and the top is harder, not the per-level counts.
+2. **Full QA run** of several games through the real UI, one game at a time (the last run was stopped for low memory). The map and battles were rebuilt in 3D since (0.9–0.14), so check drag-to-order, battle playback, fog and saves.
+
+Done since the last revision: the late-game stalemate (0.8.2, Omnius counterattacks in the final chapter when it outnumbers the League two to one), the ladder re-measure after fog and Titans plus the Norma rebalance (0.8.2), and routes drawn through unexplored space (0.14.1).
 
 ### 5.2 Gameplay
 - **Omnius update cycle + fog for Omnius:** machine worlds only know what the last update ship told them. Killing update ships blinds them. Gives fog meaning for both sides.
@@ -133,13 +134,13 @@ deploy/      Docker Compose + Caddyfile for the optional VPS.
 - **Atomics:** wipe a machine world at a Zeal and reputation cost.
 
 ### 5.3 Presentation
-- Music (ambient track per chapter), lane particles in the owner's colour, smoke on damaged fleets, planetary guns during battles.
+- Music (ambient track per chapter), lane particles in the owner's colour, smoke on damaged fleets on the map (battles already have it).
 - Hero portraits on the advisor and story cards.
 
 ### 5.4 Technical
 - Save export/import as a file, validated before loading, with version migrations instead of dropping old saves.
 - Move the AI to a Web Worker if turns start to stall.
-- The client bundle is 750 kB (mostly Three.js); split it further only if load time matters.
+- The client bundle is about 800 kB (mostly Three.js); split it further only if load time matters.
 
 ## 6. Open questions
 - **Hosting is public.** The game runs on a public GitHub Pages URL, while the original decision was private hosting behind basic auth because of the Dune IP. Either accept that, make the repository and Pages private, or deploy only to the VPS with basic auth.

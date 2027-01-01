@@ -2,6 +2,11 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.14.1 (2027-01-01)
+
+### Fixed
+- Fleet routes no longer show through unexplored space. Only the parts between worlds you have explored are drawn, and the target ring is hidden if the target is unexplored.
+
 ## 0.14.0 (2027-01-01)
 
 ### Ships, rebuilt
