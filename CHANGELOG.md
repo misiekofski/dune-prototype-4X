@@ -2,6 +2,15 @@
 
 The newest version comes first. The game shows these notes in-game (the version button under the side panel).
 
+## 0.14.0 (2027-01-01)
+
+### Ships, rebuilt
+- Every ship has a new, more detailed 3D model: shaped hulls, wings and armor plates, bridges with lit windows, turrets with twin barrels, antennas and hull detail.
+- Hulls are textured with panel plating. League ships are clean and bright; machine ships are grimy and scratched.
+- Engines have nozzles with gold rims, glowing cores and fading exhaust plumes.
+- Titans get armored carapaces, segmented spines, jointed claws with glowing talons, and a caged brain canister.
+- The extra detail costs little: each ship is drawn in a handful of draw calls.
+
 ## 0.13.0 (2026-12-31)
 
 ### Battles, louder
